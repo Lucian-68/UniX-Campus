@@ -1,6 +1,6 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
- * Copyright (C) 2026 moming-Q (https://github.com/moming-Q/Unix)
+ * Copyright (C) 2026 moming-Q (https://github.com/moming-Q/UniX-Campus)
  * Independent clean-room Capacitor client for official NWPU web portals.
  */
 package com.zhixiaoyuan.stage3;

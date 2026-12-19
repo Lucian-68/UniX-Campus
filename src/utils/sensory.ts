@@ -1,14 +1,18 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
- * Copyright (C) 2026 moming-Q (https://github.com/moming-Q/Unix)
+ * Copyright (C) 2026 moming-Q (https://github.com/moming-Q/UniX-Campus)
  */
 
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
 export type SensoryKind = 'tick' | 'confirm' | 'dismiss' | 'warp' | 'morph' | 'undo';
+export type HapticMode = 'crisp' | 'light' | 'strong' | 'off';
 
 interface UniXHapticsPluginInterface {
-  feedback(options: { kind: SensoryKind }): Promise<void>;
+  feedback(options: { kind: SensoryKind; mode: HapticMode }): Promise<{
+    performed?: boolean;
+    path?: string;
+  }>;
 }
 
 // Register through @capacitor/core so Capacitor 8 binds the native UniXHaptics Java plugin
@@ -16,9 +20,52 @@ const UniXHapticsNative = registerPlugin<UniXHapticsPluginInterface>('UniXHaptic
 
 const SOUND_PREF_KEY = 'unix_sensory_sound_v1';
 const SOUND_CHANGE_EVENT = 'unix:sensory-pref-change';
+const HAPTIC_MODE_KEY = 'unix_haptic_mode_v1';
+const HAPTIC_MODE_EVENT = 'unix:haptic-mode-change';
 
 let cachedAudioCtx: AudioContext | null = null;
 let cachedEnabled: boolean | null = null;
+let cachedHapticMode: HapticMode | null = null;
+
+function readStoredHapticMode(): HapticMode {
+  if (typeof window === 'undefined') return 'crisp';
+  try {
+    const raw = window.localStorage.getItem(HAPTIC_MODE_KEY);
+    if (raw === 'crisp' || raw === 'light' || raw === 'strong' || raw === 'off') return raw;
+    return 'crisp';
+  } catch {
+    return 'crisp';
+  }
+}
+
+export function getHapticMode(): HapticMode {
+  if (cachedHapticMode === null) {
+    cachedHapticMode = readStoredHapticMode();
+  }
+  return cachedHapticMode;
+}
+
+export function setHapticMode(mode: HapticMode): void {
+  cachedHapticMode = mode;
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(HAPTIC_MODE_KEY, mode);
+    } catch {
+      // Ignore storage quota / private mode failures
+    }
+    window.dispatchEvent(new CustomEvent<HapticMode>(HAPTIC_MODE_EVENT, { detail: mode }));
+  }
+}
+
+export function subscribeHapticMode(listener: (mode: HapticMode) => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const handler = (event: Event) => {
+    const custom = event as CustomEvent<HapticMode>;
+    listener(custom.detail);
+  };
+  window.addEventListener(HAPTIC_MODE_EVENT, handler);
+  return () => window.removeEventListener(HAPTIC_MODE_EVENT, handler);
+}
 
 function readStoredPref(): boolean {
   if (typeof window === 'undefined') return true;
@@ -148,11 +195,19 @@ const HAPTIC_PATTERNS: Record<SensoryKind, number | number[]> = {
   undo: [10, 14, 10],
 };
 
-export function triggerHaptic(kind: SensoryKind): void {
-  // Prefer native Android X-axis linear motor via registered Capacitor plugin
+export function triggerHaptic(kind: SensoryKind, overrideMode?: HapticMode): void {
+  const mode = overrideMode ?? getHapticMode();
+  if (mode === 'off') return;
+  // Prefer native Android DecorView linear-motor / unblocked Vibrator via registered Capacitor plugin
   if (Capacitor.isNativePlatform()) {
-    void UniXHapticsNative.feedback({ kind }).catch(() => {
-      // Ignore native bridge rejection on unsupported hardware
+    void UniXHapticsNative.feedback({ kind, mode }).catch(() => {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try {
+          navigator.vibrate(HAPTIC_PATTERNS[kind]);
+        } catch {
+          // Ignore unsupported vibration environments
+        }
+      }
     });
     return;
   }

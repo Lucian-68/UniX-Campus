@@ -58,10 +58,15 @@ import {
 import { useAuraStore } from '../state/useAuraStore';
 import type { AuthUser } from '../types/aura';
 import {
+  getHapticMode,
   isSoundEnabled,
+  setHapticMode,
   setSoundEnabled,
+  subscribeHapticMode,
   subscribeSensory,
+  triggerHaptic,
   triggerSensory,
+  type HapticMode,
 } from '../utils/sensory';
 import { VariableFontHover } from './ui/Variable_Font_Hover';
 
@@ -126,6 +131,7 @@ export const ProfileSheet = memo(function ProfileSheet({
   const [draftAvatarError, setDraftAvatarError] = useState(false);
   const [draft, setDraft] = useState<AuthUser>(auth.user ?? EMPTY_PROFILE);
   const [soundOn, setSoundOn] = useState<boolean>(() => isSoundEnabled());
+  const [hapticMode, setHapticModeState] = useState<HapticMode>(() => getHapticMode());
   const [appearance, setAppearance] = useState<PrismAppearanceConfig>(() =>
     loadPrismAppearance(IS_BUCT_EDITION),
   );
@@ -192,6 +198,7 @@ export const ProfileSheet = memo(function ProfileSheet({
   };
 
   useEffect(() => subscribeSensory(setSoundOn), []);
+  useEffect(() => subscribeHapticMode(setHapticModeState), []);
   useEffect(() => subscribePrismAppearance(setAppearance), []);
   useEffect(() => subscribeAiConfig(setAiConfig), []);
   useEffect(() => subscribeNwpuSnapshot(setNwpuSnapshot), []);
@@ -693,53 +700,94 @@ export const ProfileSheet = memo(function ProfileSheet({
                   </div>
                 </div>
 
-                {/* Tactile Haptics & Glass Micro-Audio Toggle (button aria-pressed to preserve unique notification role="switch") */}
-                <div className="kinetic-glass flex items-center justify-between gap-3 rounded-folio px-3.5 py-3">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <span
-                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border ${
+                {/* Tactile Haptics & Glass Micro-Audio Card (button aria-pressed to preserve unique notification role="switch") */}
+                <div className="kinetic-glass space-y-2.5 rounded-folio px-3.5 py-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border ${
+                          soundOn
+                            ? 'border-cyan-aurora/45 bg-cyan-aurora/15 text-cyan-aurora'
+                            : 'border-white/15 bg-white/5 text-on-surface-muted'
+                        }`}
+                      >
+                        {soundOn ? (
+                          <Volume2 className="h-4 w-4" />
+                        ) : (
+                          <VolumeX className="h-4 w-4" />
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <strong className="block text-xs font-semibold text-on-surface">
+                          触感马达与玻璃微音效
+                        </strong>
+                        <small className="block truncate text-[10px] text-on-surface-variant">
+                          {soundOn ? '已开启 · 划槽微振与飞卡音效' : '已静音 · 仅保留马达触感与动效'}
+                        </small>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="sensory-sound-toggle"
+                      aria-pressed={soundOn}
+                      aria-label={soundOn ? '关闭触感与玻璃微音效' : '开启触感与玻璃微音效'}
+                      onClick={() => {
+                        const next = !soundOn;
+                        setSoundEnabled(next);
+                        if (next) triggerSensory('confirm');
+                      }}
+                      className={`relative h-6 w-11 shrink-0 rounded-full border transition-colors ${
                         soundOn
-                          ? 'border-cyan-aurora/45 bg-cyan-aurora/15 text-cyan-aurora'
-                          : 'border-white/15 bg-white/5 text-on-surface-muted'
+                          ? 'border-cyan-aurora/60 bg-cyan-aurora/35'
+                          : 'border-white/15 bg-surface/80'
                       }`}
                     >
-                      {soundOn ? (
-                        <Volume2 className="h-4 w-4" />
-                      ) : (
-                        <VolumeX className="h-4 w-4" />
-                      )}
-                    </span>
-                    <div className="min-w-0">
-                      <strong className="block text-xs font-semibold text-on-surface">
-                        触感与玻璃微音效
-                      </strong>
-                      <small className="block truncate text-[10px] text-on-surface-variant">
-                        {soundOn ? '已开启 · 飞卡与跃迁带触觉音效' : '已静音 · 仅保留视觉动效'}
-                      </small>
-                    </div>
+                      <span
+                        className={`block h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${
+                          soundOn ? 'translate-x-5' : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    data-testid="sensory-sound-toggle"
-                    aria-pressed={soundOn}
-                    aria-label={soundOn ? '关闭触感与玻璃微音效' : '开启触感与玻璃微音效'}
-                    onClick={() => {
-                      const next = !soundOn;
-                      setSoundEnabled(next);
-                      if (next) triggerSensory('confirm');
-                    }}
-                    className={`relative h-6 w-11 shrink-0 rounded-full border transition-colors ${
-                      soundOn
-                        ? 'border-cyan-aurora/60 bg-cyan-aurora/35'
-                        : 'border-white/15 bg-surface/80'
-                    }`}
+
+                  {/* 4-mode native linear-motor selector (instant tactile preview on tap) */}
+                  <div
+                    data-testid="haptic-mode-selector"
+                    className="grid grid-cols-4 gap-1.5 border-t border-white/8 pt-2.5"
                   >
-                    <span
-                      className={`block h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${
-                        soundOn ? 'translate-x-5' : 'translate-x-1'
-                      }`}
-                    />
-                  </button>
+                    {(
+                      [
+                        { id: 'crisp', label: '清脆' },
+                        { id: 'light', label: '轻盈' },
+                        { id: 'strong', label: '直驱' },
+                        { id: 'off', label: '关闭' },
+                      ] as const
+                    ).map(({ id, label }) => {
+                      const active = hapticMode === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          data-testid={`haptic-mode-${id}`}
+                          aria-pressed={active}
+                          onClick={() => {
+                            setHapticMode(id);
+                            setHapticModeState(id);
+                            if (id !== 'off') {
+                              triggerHaptic('tick', id);
+                            }
+                          }}
+                          className={`rounded-xl border px-2 py-1.5 text-[11px] font-medium transition-colors ${
+                            active
+                              ? 'border-cyan-aurora/55 bg-cyan-aurora/15 text-cyan-aurora'
+                              : 'border-white/10 bg-surface/55 text-on-surface-variant hover:border-white/25'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 {/* School Portal Binding Card (Edition-Specific) */}
@@ -890,7 +938,7 @@ export const ProfileSheet = memo(function ProfileSheet({
                       UniX v1.0.0 · © 2026 moming-Q · GNU GPL-3.0
                     </p>
                     <p className="mt-0.5 text-[9.5px] opacity-80">
-                      开源仓库 github.com/moming-Q/Unix · 光学参考 prism_ui (GPL-3.0) · 非高校官方应用
+                      开源仓库 github.com/moming-Q/UniX-Campus · 光学参考 prism_ui (GPL-3.0) · 非高校官方应用
                     </p>
                   </div>
                 </div>

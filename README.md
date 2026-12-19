@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/moming-Q/Unix/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/Release-v1.0.0-0891B2?style=flat-square" alt="Release v1.0.0" /></a>
+  <a href="https://github.com/moming-Q/UniX-Campus/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/Release-v1.0.0-0891B2?style=flat-square" alt="Release v1.0.0" /></a>
   <img src="https://img.shields.io/badge/Platform-Web%20%7C%20Android-0E7490?style=flat-square" alt="Platform Web | Android" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-155E75?style=flat-square" alt="License GPL-3.0" /></a>
 </p>
@@ -17,11 +17,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/moming-Q/Unix/releases/download/v1.0.0/UniX-NWPU-Aoxiang.apk"><strong>↓ 下载西工大翱翔版 APK（16.79 MB）</strong></a>
+  <a href="https://github.com/moming-Q/UniX-Campus/releases/download/v1.0.0/UniX-NWPU-Aoxiang.apk"><strong>↓ 下载西工大翱翔版 APK（16.79 MB）</strong></a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="https://github.com/moming-Q/Unix/releases/download/v1.0.0/UniX-BUCT-Beihua.apk"><strong>↓ 下载北化专属版 APK（16.79 MB）</strong></a>
+  <a href="https://github.com/moming-Q/UniX-Campus/releases/download/v1.0.0/UniX-BUCT-Beihua.apk"><strong>↓ 下载北化专属版 APK（16.79 MB）</strong></a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="https://github.com/moming-Q/Unix/releases/tag/v1.0.0">Release 说明与 SHA-256</a>
+  <a href="https://github.com/moming-Q/UniX-Campus/releases/tag/v1.0.0">Release 说明与 SHA-256</a>
 </p>
 
 <p align="center">
@@ -73,7 +73,7 @@
 2. **编写纯函数数据解析器**：参考 [`src/services/nwpuParsers.ts`](src/services/nwpuParsers.ts) / [`src/services/buctParsers.ts`](src/services/buctParsers.ts) 编写作息节次、周次、课表与成绩解析函数，并在 `tests/` 下补充对应的 Node 单元测试。
 3. **实现原生直连插件与页面**：参考 `NwpuPortalPlugin.java` / `BuctPortalPlugin.java` 实现登录会话与数据同步桥接，在 [`MainActivity.java`](android/app/src/main/java/com/zhixiaoyuan/stage3/MainActivity.java) 注册即可复用全部液态玻璃与空间视图。
 
-想直接发起本校适配讨论或提交需求？请查阅 [贡献指南 (CONTRIBUTING.md)](CONTRIBUTING.md) 或使用 [新高校适配申请模板](https://github.com/moming-Q/Unix/issues/new?template=school_adapter.yml)。
+想直接发起本校适配讨论或提交需求？请查阅 [贡献指南 (CONTRIBUTING.md)](CONTRIBUTING.md) 或使用 [新高校适配申请模板](https://github.com/moming-Q/UniX-Campus/issues/new?template=school_adapter.yml)。
 
 ## 快速开始与构建
 

@@ -5,10 +5,10 @@
   "description": "UniX — Real-time GLSL Liquid Glass × AI Spatial Campus Workbench (NWPU & BUCT)",
   "author": "moming-Q <https://github.com/moming-Q>",
   "license": "GPL-3.0-or-later",
-  "homepage": "https://github.com/moming-Q/Unix",
+  "homepage": "https://github.com/moming-Q/UniX-Campus",
   "repository": {
     "type": "git",
-    "url": "https://github.com/moming-Q/Unix.git"
+    "url": "https://github.com/moming-Q/UniX-Campus.git"
   },
   "type": "module",
   "scripts": {

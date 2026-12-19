@@ -1,6 +1,6 @@
 /**
  * SPDX-License-Identifier: GPL-3.0-or-later
- * Copyright (C) 2026 moming-Q (https://github.com/moming-Q/Unix)
+ * Copyright (C) 2026 moming-Q (https://github.com/moming-Q/UniX-Campus)
  * Adapted from `chen08209/prism_ui/lib/navigation_dock.dart` (GNU GPL-3.0).
  *
  * Analytical 2nd-order spring simulation ported from chen08209/prism_ui/lib/navigation_dock.dart.

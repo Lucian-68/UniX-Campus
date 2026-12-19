@@ -165,11 +165,15 @@ test("Native UniXHaptics plugin uses Capacitor registerPlugin and fires strictly
   assert.match(sensoryTs, /Capacitor\.isNativePlatform\(\)/);
   assert.match(mainActivityJava, /registerPlugin\(UniXHapticsPlugin\.class\)/);
 
-  // Direct hardware Vibrator with USAGE_TOUCH + PRIMITIVE_TICK / EFFECT_TICK
+  // FlClash-exact DecorView performHapticFeedback (KEYBOARD_TAP / CLOCK_TICK) + unblocked Vibrator fallback (no USAGE_TOUCH drop)
   assert.match(hapticsJava, /@CapacitorPlugin\(name = "UniXHaptics"\)/);
-  assert.match(hapticsJava, /VibrationAttributes\.USAGE_TOUCH/);
-  assert.match(hapticsJava, /PRIMITIVE_TICK/);
-  assert.match(hapticsJava, /EFFECT_TICK/);
+  assert.match(hapticsJava, /getDecorView\(\)/);
+  assert.match(hapticsJava, /performHapticFeedback\(/);
+  assert.match(hapticsJava, /KEYBOARD_TAP/);
+  assert.match(hapticsJava, /CLOCK_TICK/);
+  assert.match(hapticsJava, /EFFECT_CLICK/);
+  const hapticsCodeOnly = hapticsJava.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, "");
+  assert.doesNotMatch(hapticsCodeOnly, /VibrationAttributes\.USAGE_TOUCH/, "Must not pass USAGE_TOUCH to direct Vibrator fallback (silently dropped on HyperOS/ColorOS)");
 
   // No initial press haptic in handleTrackPointerDown / handlePointerDown
   const dockDown = dockTsx.match(/const handleTrackPointerDown = [\s\S]*?const handleTrackPointerMove =/)?.[0] ?? "";
