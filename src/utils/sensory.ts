@@ -3,7 +3,16 @@
  * Copyright (C) 2026 moming-Q (https://github.com/moming-Q/Unix)
  */
 
+import { Capacitor, registerPlugin } from '@capacitor/core';
+
 export type SensoryKind = 'tick' | 'confirm' | 'dismiss' | 'warp' | 'morph' | 'undo';
+
+interface UniXHapticsPluginInterface {
+  feedback(options: { kind: SensoryKind }): Promise<void>;
+}
+
+// Register through @capacitor/core so Capacitor 8 binds the native UniXHaptics Java plugin
+const UniXHapticsNative = registerPlugin<UniXHapticsPluginInterface>('UniXHaptics');
 
 const SOUND_PREF_KEY = 'unix_sensory_sound_v1';
 const SOUND_CHANGE_EVENT = 'unix:sensory-pref-change';
@@ -130,20 +139,6 @@ export function playGlassSound(kind: SensoryKind): void {
   }
 }
 
-interface NativeHapticsBridge {
-  feedback?: (options: { kind: SensoryKind }) => Promise<void> | void;
-}
-
-function getNativeHaptics(): NativeHapticsBridge | null {
-  if (typeof window === 'undefined') return null;
-  const cap = (
-    window as unknown as {
-      Capacitor?: { Plugins?: { UniXHaptics?: NativeHapticsBridge } };
-    }
-  ).Capacitor;
-  return cap?.Plugins?.UniXHaptics ?? null;
-}
-
 const HAPTIC_PATTERNS: Record<SensoryKind, number | number[]> = {
   tick: 10,
   confirm: [10, 16, 16],
@@ -154,15 +149,12 @@ const HAPTIC_PATTERNS: Record<SensoryKind, number | number[]> = {
 };
 
 export function triggerHaptic(kind: SensoryKind): void {
-  // Prefer native Android X-axis linear motor (CLOCK_TICK / SEGMENT_FREQUENT_TICK) just like FlClash!
-  const nativeBridge = getNativeHaptics();
-  if (nativeBridge && typeof nativeBridge.feedback === 'function') {
-    try {
-      void nativeBridge.feedback({ kind });
-      return;
-    } catch {
-      // Fall through to Web Vibration API
-    }
+  // Prefer native Android X-axis linear motor via registered Capacitor plugin
+  if (Capacitor.isNativePlatform()) {
+    void UniXHapticsNative.feedback({ kind }).catch(() => {
+      // Ignore native bridge rejection on unsupported hardware
+    });
+    return;
   }
   if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
   try {

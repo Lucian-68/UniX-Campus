@@ -150,3 +150,37 @@ test("Prism × Apple HIG CSS tokens, Liquid Glass lens clip-tint, and SegmentedC
   assert.match(appTsx, /<LiquidGlassFilterDefs\s*\/>/);
   assert.match(appTsx, /applyPrismThemeToDocument/);
 });
+
+test("Native UniXHaptics plugin uses Capacitor registerPlugin and fires strictly on slot crossing (no initial press buzz)", async () => {
+  const [sensoryTs, hapticsJava, mainActivityJava, dockTsx, segTsx] = await Promise.all([
+    readFile(new URL("../src/utils/sensory.ts", import.meta.url), "utf8"),
+    readFile(new URL("../android/app/src/main/java/com/zhixiaoyuan/stage3/UniXHapticsPlugin.java", import.meta.url), "utf8"),
+    readFile(new URL("../android/app/src/main/java/com/zhixiaoyuan/stage3/MainActivity.java", import.meta.url), "utf8"),
+    readFile(new URL("../src/components/BottomDock.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/components/PrismSegmentedControl.tsx", import.meta.url), "utf8"),
+  ]);
+
+  // Capacitor 8 requires registerPlugin() so native Java plugin is bound
+  assert.match(sensoryTs, /registerPlugin<UniXHapticsPluginInterface>\(\s*'UniXHaptics'\s*\)/);
+  assert.match(sensoryTs, /Capacitor\.isNativePlatform\(\)/);
+  assert.match(mainActivityJava, /registerPlugin\(UniXHapticsPlugin\.class\)/);
+
+  // Direct hardware Vibrator with USAGE_TOUCH + PRIMITIVE_TICK / EFFECT_TICK
+  assert.match(hapticsJava, /@CapacitorPlugin\(name = "UniXHaptics"\)/);
+  assert.match(hapticsJava, /VibrationAttributes\.USAGE_TOUCH/);
+  assert.match(hapticsJava, /PRIMITIVE_TICK/);
+  assert.match(hapticsJava, /EFFECT_TICK/);
+
+  // No initial press haptic in handleTrackPointerDown / handlePointerDown
+  const dockDown = dockTsx.match(/const handleTrackPointerDown = [\s\S]*?const handleTrackPointerMove =/)?.[0] ?? "";
+  assert.ok(dockDown.length > 0, "handleTrackPointerDown must exist");
+  assert.doesNotMatch(dockDown, /triggerSensory\(/, "BottomDock must NOT vibrate on initial pointerdown");
+
+  const segDown = segTsx.match(/const handlePointerDown = [\s\S]*?const handlePointerMove =/)?.[0] ?? "";
+  assert.ok(segDown.length > 0, "handlePointerDown must exist");
+  assert.doesNotMatch(segDown, /triggerSensory\(/, "PrismSegmentedControl must NOT vibrate on initial pointerdown");
+
+  // Crossing into a new tab/segment fires tick
+  assert.match(dockTsx, /if \(nextIdx !== p\.pressedIndex\) \{[\s\S]*?triggerSensory\('tick'\)/);
+  assert.match(segTsx, /if \(nextIdx !== p\.pressedIdx\) \{[\s\S]*?triggerSensory\('tick'\)/);
+});
