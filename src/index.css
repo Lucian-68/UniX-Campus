@@ -1,0 +1,999 @@
+@import "@fontsource/space-grotesk/400.css";
+@import "@fontsource/space-grotesk/500.css";
+@import "@fontsource/space-grotesk/600.css";
+@import "@fontsource/space-grotesk/700.css";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/500.css";
+@import "@fontsource/jetbrains-mono/600.css";
+@import "@fontsource-variable/noto-sans-sc/wght.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Prism × Apple HIG Foundation Tokens */
+    --prism-page: #07090F;
+    --prism-card: #111623;
+    --prism-block: #182032;
+    --prism-inset: #212B42;
+    --prism-ink: #F8FAFC;
+    --prism-ink-2: #94A3B8;
+    --prism-ink-3: #8596AD;
+    --prism-accent: #FF5E3A;
+    --prism-accent-contrast: #FFFFFF;
+    --prism-hairline: rgba(255, 255, 255, 0.11);
+    --prism-hairline-hot: rgba(255, 255, 255, 0.22);
+    --prism-dock-bg: rgba(17, 22, 34, 0.72);
+    --prism-droplet-bg: rgba(255, 255, 255, 0.16);
+
+    /* Apple HIG / prism_ui/lib/metrics.dart Layout Rhythm */
+    --hig-page-x: clamp(16px, 4.5vw, 20px);
+    --hig-section-gap: 16px;
+    --hig-header-gap: 8px;
+    --hig-list-section-gap: 28px;
+    --hig-tap-min: 44px;
+    --hig-dock-height: 62px;
+    --hig-switcher-height: 44px;
+
+    /* Concentric Radii (prism_ui/lib/shape.dart) */
+    --radius-group: 26px;
+    --radius-card: 22px;
+    --radius-block: 14px;
+    --radius-inset: 10px;
+    --radius-alert: 34px;
+
+    /* Safe oklab gradient interpolation token */
+    --in-oklab: ;
+  }
+
+  @supports (background: linear-gradient(in oklab, white, black)) {
+    :root {
+      --in-oklab: in oklab;
+    }
+  }
+
+  html,
+  body {
+    min-height: 100dvh;
+    overflow-x: clip;
+    background-color: #07090F;
+    background-color: var(--prism-page, #07090F);
+    color: var(--prism-ink, #F8FAFC);
+    font-family: 'Noto Sans SC Variable', 'Noto Sans SC', 'Noto Sans', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 220ms ease, color 180ms ease;
+  }
+
+  :where(a:any-link, button, input, select, textarea, [role="tab"], [role="switch"]):focus-visible {
+    outline: 2px solid var(--prism-accent, #06B6D4);
+    outline-offset: 2px;
+  }
+}
+
+/* Apple HIG Dynamic Type Utility Scale (prism_ui/lib/typography.dart) */
+.typo-display {
+  font-size: 2.25rem;
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+  font-weight: 700;
+}
+
+.typo-page-title {
+  font-size: 1.125rem;
+  line-height: 1.28;
+  letter-spacing: -0.015em;
+  font-weight: 700;
+}
+
+.typo-headline {
+  font-size: 1rem;
+  line-height: 1.32;
+  font-weight: 600;
+}
+
+.typo-subheadline {
+  font-size: 0.875rem;
+  line-height: 1.38;
+  font-weight: 500;
+}
+
+.typo-footnote {
+  font-size: 0.78rem;
+  line-height: 1.42;
+}
+
+.typo-caption {
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
+/* Progressive enhancement: true superellipse squircle curves (Apple HIG / prism_ui) */
+@supports (corner-shape: squircle) {
+  .prism-surface-card,
+  .prism-surface-block,
+  .kinetic-glass,
+  .kinetic-glass-strong,
+  .liquid-glass,
+  .liquid-glass-strong {
+    corner-shape: squircle;
+  }
+}
+
+/* Floating Chrome Liquid Glass (reserved for floating controls, top pills, sheets & modals) */
+.liquid-glass {
+  background: var(--prism-dock-bg, rgba(17, 22, 34, 0.72));
+  -webkit-backdrop-filter: blur(18px) saturate(195%);
+  backdrop-filter: blur(18px) saturate(195%);
+  border: 0.67px solid var(--prism-hairline-hot, rgba(255, 255, 255, 0.16));
+  box-shadow:
+    0 12px 28px -12px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.liquid-glass-strong {
+  background: color-mix(in oklab, var(--prism-card, #111623) 86%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(210%);
+  backdrop-filter: blur(20px) saturate(210%);
+  border: 0.67px solid var(--prism-hairline-hot, rgba(255, 255, 255, 0.22));
+  box-shadow:
+    0 20px 44px -14px rgba(0, 0, 0, 0.56),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26);
+}
+
+/* Prism 4-Level Content Surface Ladder (FlClash-calm elevation, crisp hierarchy, 60fps Android WebView) */
+.prism-surface-card,
+.kinetic-glass {
+  background:
+    radial-gradient(120% 70% at 14% 0%, rgba(255, 255, 255, 0.024), transparent 54%),
+    var(--prism-card, #111623);
+  border: 0.67px solid var(--prism-hairline, rgba(255, 255, 255, 0.085));
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.5),
+    0 10px 28px -6px rgba(0, 0, 0, 0.55),
+    inset 0 0.75px 0 rgba(255, 255, 255, 0.08);
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+
+.prism-surface-block {
+  background: var(--prism-block, #182032);
+  border: 0.67px solid var(--prism-hairline, rgba(255, 255, 255, 0.09));
+}
+
+.prism-surface-inset {
+  background: var(--prism-inset, #212B42);
+  border: 0.67px solid var(--prism-hairline, rgba(255, 255, 255, 0.08));
+}
+
+/* Elevated Hero / Featured Monolith Card */
+.kinetic-glass-strong {
+  background:
+    radial-gradient(110% 70% at 15% 0%, rgba(255, 255, 255, 0.11), transparent 52%),
+    radial-gradient(88% 82% at 92% 100%, color-mix(in oklab, var(--prism-accent, #FF5E3A) 18%, transparent), transparent 62%),
+    linear-gradient(155deg var(--in-oklab), color-mix(in oklab, var(--prism-block, #182032) 96%, #ffffff 4%) 0%, var(--prism-card, #111623) 68%, var(--prism-page, #07090F) 100%);
+  border: 0.67px solid var(--prism-hairline-hot, rgba(255, 255, 255, 0.22));
+  box-shadow:
+    0 20px 44px -16px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+
+/* Prism Inset Grouped List (iOS 27 style: 26px rounded container + hairline inset dividers) */
+.prism-grouped-list {
+  border-radius: var(--radius-group);
+  background: var(--prism-card, #111623);
+  border: 0.67px solid var(--prism-hairline, rgba(255, 255, 255, 0.1));
+  overflow: hidden;
+}
+
+.prism-grouped-list > :not(:last-child) {
+  border-bottom: 0.67px solid var(--prism-hairline, rgba(255, 255, 255, 0.08));
+}
+
+/* Apple HIG Minimum 44px Touch Target Helper on Coarse Pointers */
+.hig-tap-target {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+/* Prism Segmented Control (ported from prism_ui/lib/segmented_control.dart) */
+.prism-segmented-track {
+  min-height: var(--hig-switcher-height, 44px);
+  padding: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.065);
+  border: 0.67px solid rgba(255, 255, 255, 0.09);
+  touch-action: pan-y;
+}
+
+.prism-segmented-thumb {
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.13);
+  border: 0.67px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    0 2px 8px -2px rgba(0, 0, 0, 0.35),
+    inset 0 0.75px 0 rgba(255, 255, 255, 0.2);
+  will-change: transform, opacity;
+}
+
+.prism-segmented-lens {
+  background: transparent;
+  border: none;
+  backface-visibility: hidden;
+  will-change: transform;
+}
+
+/* ElasticPress tactile swell for floating glass buttons (prism_ui/lib/navigation_dock.dart) */
+.prism-elastic-glass-btn {
+  transition:
+    transform 260ms var(--aura-spring-easing),
+    border-color 180ms ease;
+  will-change: transform;
+}
+
+.prism-elastic-glass-btn:active {
+  transform: scale(1.07);
+}
+
+.gpu-layer {
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+
+/* CSS containment & content-visibility boundaries for zero-reflow tab switching */
+.cv-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 360px auto 260px;
+}
+
+@supports not (content-visibility: auto) {
+  .cv-section {
+    contain: layout style paint;
+  }
+}
+
+/* Physics-based CSS linear() spring easing (with cubic-bezier fallback) */
+:root {
+  --aura-spring-easing: cubic-bezier(0.34, 1.48, 0.64, 1);
+  --aura-spring-easing: linear(
+    0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%,
+    1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%,
+    1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%,
+    0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1.004 83.8%, 1
+  );
+}
+
+/* Apple iOS 26/27 + FlClash / prism_ui Liquid Glass floating dock capsule & crystal droplet */
+.liquid-dock-shell {
+  min-height: var(--hig-dock-height, 62px);
+  background: rgba(24, 26, 31, 0.54);
+  -webkit-backdrop-filter: blur(16px) saturate(195%);
+  backdrop-filter: blur(16px) saturate(195%);
+  border: 0.67px solid rgba(255, 255, 255, 0.2);
+  box-shadow:
+    0 12px 32px -6px rgba(0, 0, 0, 0.56),
+    0 1px 3px rgba(0, 0, 0, 0.35),
+    inset 0 0.75px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -0.75px 0 rgba(255, 255, 255, 0.08);
+  transform: translateZ(0);
+}
+
+.prism-dock-rest-platter {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.09) 100%);
+  box-shadow:
+    inset 0 0.75px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Zero-backdrop-filter floating AI orb (0ms GPU RenderPass churn on tab switches!) */
+.prism-ai-orb-surface {
+  background: linear-gradient(180deg, rgba(30, 36, 48, 0.92) 0%, rgba(18, 22, 32, 0.94) 100%);
+  border: 0.75px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    0 10px 24px -6px rgba(0, 0, 0, 0.56),
+    inset 0 0.75px 0 rgba(255, 255, 255, 0.24);
+}
+
+@keyframes prismAiOrbPop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.84);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.prism-ai-orb-enter {
+  animation: prismAiOrbPop 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Crystal-clear lifted water droplet (tint: transparent, blur: 0; optics via #prism-lens-content-optics & #prism-liquid-refract) */
+.liquid-glass-droplet {
+  background: transparent;
+  border: none;
+  transform-origin: center;
+  backface-visibility: hidden;
+  will-change: transform;
+}
+
+@keyframes auraDockRipple {
+  0% {
+    transform: scale(0.55);
+    opacity: 0.72;
+  }
+  100% {
+    transform: scale(1.18);
+    opacity: 0;
+  }
+}
+
+/* Zero-double-blur elevated iOS 26/27 bottom sheet surface (crisp & 120fps on Android WebView) */
+.prism-sheet-surface {
+  background: color-mix(in oklab, var(--prism-card, #111623) 96%, transparent);
+  border-top: 0.75px solid var(--prism-hairline-hot, rgba(255, 255, 255, 0.22));
+  border-left: 0.67px solid var(--prism-hairline, rgba(255, 255, 255, 0.1));
+  border-right: 0.67px solid var(--prism-hairline, rgba(255, 255, 255, 0.1));
+  box-shadow:
+    0 -16px 44px -10px rgba(0, 0, 0, 0.56),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+/* iOS Spatial Shell Depth Recede when modal sheet rises (no transform at rest -> zero fixed-positioning interference) */
+.prism-shell-stage {
+  transform-origin: center top;
+  transition:
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 260ms ease,
+    border-radius 320ms ease;
+}
+
+.prism-shell-stage-receded {
+  transform: scale(0.964) translate3d(0, 8px, 0);
+  opacity: 0.86;
+  border-radius: 24px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Locked-viewport per-tab scroll pane: hides desktop scrollbar cleanly while remaining auditable */
+.prism-tab-scroll {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.prism-tab-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* FlClash-grade Continuous GPU FadeThrough Tab Panes (ZERO layout shift, ZERO black flash on rapid clicks!) */
+.prism-tab-pane {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  contain: layout style;
+  transform-origin: center 34%;
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+}
+
+.prism-tab-pane-active {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  visibility: visible;
+  pointer-events: auto;
+  z-index: 2;
+  transition:
+    opacity 160ms cubic-bezier(0.16, 1, 0.3, 1) 0ms,
+    transform 230ms cubic-bezier(0.22, 1, 0.36, 1) 0ms,
+    visibility 0s linear 0s;
+}
+
+.prism-tab-pane-inactive {
+  opacity: 0;
+  transform: translate3d(0, 0, 0) scale(0.982);
+  visibility: hidden;
+  pointer-events: none;
+  z-index: 1;
+  transition:
+    opacity 170ms cubic-bezier(0.4, 0, 1, 1) 65ms,
+    transform 210ms cubic-bezier(0.4, 0, 1, 1) 45ms,
+    visibility 0s linear 240ms;
+}
+
+/* Pause background perpetual micro-motions inside inactive panes to free 100% Android GPU budget */
+.prism-tab-pane-inactive .specular-sweep,
+.prism-tab-pane-inactive .photon-beam,
+.prism-tab-pane-inactive .laser-sweep,
+.prism-tab-pane-inactive .radar-spin,
+.prism-tab-pane-inactive .eq-bar,
+.prism-tab-pane-inactive .marching-dash,
+.prism-tab-pane-inactive .portal-pulse-ring {
+  animation-play-state: paused !important;
+}
+
+@keyframes prismTopbarTitleIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.prism-topbar-title-enter {
+  animation: prismTopbarTitleIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes prismIconPop {
+  from {
+    opacity: 0.3;
+    transform: scale(0.68) rotate(-30deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.prism-icon-pop {
+  animation: prismIconPop 260ms var(--aura-spring-easing) both;
+}
+
+@keyframes prismTabReveal {
+  from {
+    opacity: 0.88;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.prism-tab-panel-enter {
+  animation: prismTabReveal 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dock-liquid-ripple {
+  animation: auraDockRipple 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes auraPortalPulseRing {
+  0%,
+  100% {
+    transform: scale(0.96);
+    opacity: 0.42;
+  }
+  50% {
+    transform: scale(1.05);
+    opacity: 0.82;
+  }
+}
+
+.portal-pulse-ring {
+  will-change: transform, opacity;
+  animation: auraPortalPulseRing 3.4s ease-in-out infinite;
+}
+
+@keyframes auraStarburst {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.4);
+    opacity: 1;
+  }
+  70% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(var(--tx, 0px), var(--ty, 0px), 0) scale(0);
+    opacity: 0;
+  }
+}
+
+.burst-particle {
+  animation: auraStarburst 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes auraTeleportPulse {
+  0% {
+    transform: scale(0.68);
+    opacity: 0.95;
+  }
+  55% {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+.teleport-pulse-ring {
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.48) 0%, rgba(6, 182, 212, 0.16) 65%, transparent 100%);
+  box-shadow: inset 0 0 18px rgba(16, 185, 129, 0.85);
+  animation: auraTeleportPulse 640ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Safe-area helpers for Android/mobile edge-to-edge WebViews */
+.pt-safe {
+  padding-top: max(0.75rem, env(safe-area-inset-top, 0px));
+}
+
+.pb-safe {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+}
+
+.pb-dock-safe {
+  padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
+}
+
+.dock-bottom-safe {
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+}
+
+.toast-top-safe {
+  top: calc(3.75rem + env(safe-area-inset-top, 0px));
+}
+
+/* 6 Perpetual GPU Micro-Motion Classes */
+@keyframes auraSpecularSweep {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.45;
+  }
+  65% {
+    opacity: 0.18;
+  }
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+.specular-sweep {
+  animation: auraSpecularSweep 6.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes auraPhotonBeam {
+  0% {
+    transform: translateY(0px);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateY(290px);
+    opacity: 0;
+  }
+}
+
+.photon-beam {
+  animation: auraPhotonBeam 3.4s linear infinite;
+}
+
+@keyframes auraLaserSweep {
+  0% {
+    transform: translateX(-110%);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.85;
+  }
+  80% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateX(240%);
+    opacity: 0;
+  }
+}
+
+.laser-sweep {
+  animation: auraLaserSweep 3.8s ease-in-out infinite;
+}
+
+@keyframes auraRadarSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.radar-spin {
+  animation: auraRadarSpin 28s linear infinite;
+}
+
+@keyframes auraEqPulse {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.eq-bar {
+  transform-origin: bottom;
+  animation: auraEqPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes auraMarchingDash {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+.marching-dash {
+  animation: auraMarchingDash 1.8s linear infinite;
+}
+
+/* VariableFontHover support (dark obsidian compatible) */
+.variable-font-hover {
+  font-family: "Roboto Flex Variable", "Noto Sans SC Variable", sans-serif;
+  font-style: normal;
+  font-weight: 400;
+  font-optical-sizing: auto;
+  overflow-wrap: anywhere;
+}
+
+.variable-font-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.variable-font-character {
+  display: inline-grid;
+  vertical-align: baseline;
+  white-space: pre;
+}
+
+.variable-font-character::before {
+  content: attr(data-letter);
+  grid-area: 1 / 1;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.variable-font-character > .letter {
+  display: inline-block;
+  grid-area: 1 / 1;
+  justify-self: center;
+  transform-origin: center;
+}
+
+.variable-font-character-cjk {
+  font-family: "Noto Sans SC Variable", sans-serif;
+}
+
+.profile-signature {
+  display: block;
+  max-width: 100%;
+  color: #CBD5E1;
+  font-size: 15px;
+  letter-spacing: 0.03em;
+  line-height: 1.7;
+}
+
+/* TextScramble support */
+.text-scramble-accessible {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.text-scramble-character {
+  position: relative;
+  display: inline-block;
+  white-space: pre;
+  vertical-align: baseline;
+}
+
+.text-scramble-measure {
+  visibility: hidden;
+}
+
+.text-scramble-glyph {
+  position: absolute;
+  inset: 0;
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .specular-sweep,
+  .photon-beam,
+  .laser-sweep,
+  .radar-spin,
+  .eq-bar,
+  .marching-dash,
+  .portal-pulse-ring,
+  .dock-liquid-ripple,
+  .prism-topbar-title-enter,
+  .prism-icon-pop {
+    animation-play-state: paused !important;
+  }
+
+  .prism-shell-stage,
+  .prism-tab-pane-active,
+  .prism-tab-pane-inactive {
+    transition: none !important;
+  }
+}
+
+/* ============================================================================
+ * Prism UI Brightness & Color Style Semantic Overrides
+ * Preserves dark #07090F default while enabling Light, OLED Pure Black,
+ * Tinted, Soft, and Monochrome modes across all pages with >= 4.5:1 contrast.
+ * ============================================================================ */
+
+:root[data-prism-brightness='oled'] .bg-surface {
+  background-color: #000000;
+}
+
+:root[data-prism-brightness='oled'] .bg-surface-elevated {
+  background-color: #0C0F16;
+}
+
+:root[data-prism-style='tinted'] .bg-surface {
+  background-color: var(--prism-page);
+}
+
+:root[data-prism-style='monochrome'] {
+  --prism-mono-active: 1;
+}
+
+:root[data-prism-style='monochrome'] .text-primary,
+:root[data-prism-style='monochrome'] .text-cyan-aurora,
+:root[data-prism-style='monochrome'] .text-amber-gold,
+:root[data-prism-style='monochrome'] .text-secondary,
+:root[data-prism-style='monochrome'] .text-emerald-aurora {
+  color: var(--prism-ink);
+}
+
+:root[data-prism-brightness='light'] .bg-surface {
+  background-color: var(--prism-page);
+}
+
+:root[data-prism-brightness='light'] .bg-surface\/95,
+:root[data-prism-brightness='light'] .bg-surface\/90,
+:root[data-prism-brightness='light'] .bg-surface\/80,
+:root[data-prism-brightness='light'] .bg-surface\/75,
+:root[data-prism-brightness='light'] .bg-surface\/70,
+:root[data-prism-brightness='light'] .bg-surface\/65,
+:root[data-prism-brightness='light'] .bg-surface\/60,
+:root[data-prism-brightness='light'] .bg-surface\/55,
+:root[data-prism-brightness='light'] .bg-surface\/50 {
+  background-color: color-mix(in oklab, var(--prism-block) 88%, transparent);
+}
+
+:root[data-prism-brightness='light'] .bg-surface-elevated,
+:root[data-prism-brightness='light'] .bg-surface-elevated\/85,
+:root[data-prism-brightness='light'] .bg-surface-elevated\/90,
+:root[data-prism-brightness='light'] .bg-surface-elevated\/95 {
+  background-color: color-mix(in oklab, var(--prism-block) 90%, #ffffff);
+}
+
+:root[data-prism-brightness='light'] .bg-surface-glass,
+:root[data-prism-brightness='light'] .bg-surface-glass\/60,
+:root[data-prism-brightness='light'] .bg-surface-glass\/65,
+:root[data-prism-brightness='light'] .bg-surface-glass\/70,
+:root[data-prism-brightness='light'] .bg-surface-glass\/80,
+:root[data-prism-brightness='light'] .bg-surface-glass\/90 {
+  background-color: rgba(255, 255, 255, 0.88);
+}
+
+:root[data-prism-brightness='light'] .prism-sheet-surface {
+  background: rgba(255, 255, 255, 0.96);
+  border-top: 0.75px solid rgba(15, 23, 42, 0.1);
+  border-left: 0.67px solid rgba(15, 23, 42, 0.08);
+  border-right: 0.67px solid rgba(15, 23, 42, 0.08);
+  box-shadow:
+    0 -14px 36px -10px rgba(15, 23, 42, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+:root[data-prism-brightness='light'] .prism-folio-card {
+  background-image: linear-gradient(
+    145deg,
+    color-mix(in oklab, var(--prism-card, #ffffff) 95%, var(--prism-accent, #007aff) 5%) 0%,
+    #ffffff 55%,
+    var(--prism-block, #eceff5) 100%
+  ) !important;
+  box-shadow:
+    0 2px 6px rgba(15, 23, 42, 0.06),
+    0 14px 28px -14px rgba(15, 23, 42, 0.15),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+}
+
+:root[data-prism-brightness='light'] .prism-folio-card[data-folio-front='false'] {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.94) 0%,
+    color-mix(in oklab, var(--prism-block, #eceff5) 86%, #ffffff) 100%
+  ) !important;
+  border-color: rgba(15, 23, 42, 0.11);
+}
+
+:root[data-prism-brightness='light'] .bg-white\/5,
+:root[data-prism-brightness='light'] .bg-white\/8,
+:root[data-prism-brightness='light'] .bg-white\/10,
+:root[data-prism-brightness='light'] .bg-white\/15 {
+  background-color: rgba(15, 23, 42, 0.06);
+}
+
+:root[data-prism-brightness='light'] .text-on-surface,
+:root[data-prism-brightness='light'] .text-on-surface\/90 {
+  color: var(--prism-ink);
+}
+
+:root[data-prism-brightness='light'] .text-on-surface-variant {
+  color: var(--prism-ink-2);
+}
+
+:root[data-prism-brightness='light'] .text-on-surface-muted {
+  color: var(--prism-ink-3);
+}
+
+:root[data-prism-brightness='light'] .text-cyan-aurora {
+  color: #0369A1;
+}
+
+:root[data-prism-brightness='light'] .text-emerald-aurora {
+  color: #047857;
+}
+
+:root[data-prism-brightness='light'] .text-amber-gold,
+:root[data-prism-brightness='light'] .text-secondary {
+  color: #B45309;
+}
+
+:root[data-prism-brightness='light'] .text-primary,
+:root[data-prism-brightness='light'] .text-primary\/70,
+:root[data-prism-brightness='light'] .text-primary\/80 {
+  color: #C23112;
+}
+
+:root[data-prism-brightness='light'] .profile-signature {
+  color: #334155;
+}
+
+:root[data-prism-brightness='light'] .border-white\/5,
+:root[data-prism-brightness='light'] .border-white\/8 {
+  border-color: rgba(15, 23, 42, 0.075);
+}
+
+:root[data-prism-brightness='light'] .border-t-white\/15 {
+  border-top-color: rgba(15, 23, 42, 0.16);
+}
+
+:root[data-prism-brightness='light'] .border-white\/10,
+:root[data-prism-brightness='light'] .border-white\/12,
+:root[data-prism-brightness='light'] .border-white\/15,
+:root[data-prism-brightness='light'] .border-white\/20,
+:root[data-prism-brightness='light'] .border-white\/25,
+:root[data-prism-brightness='light'] .border-specular-border,
+:root[data-prism-brightness='light'] .border-specular-border-hot {
+  border-color: rgba(15, 23, 42, 0.11);
+}
+
+:root[data-prism-brightness='light'] .prism-surface-card,
+:root[data-prism-brightness='light'] .kinetic-glass {
+  background: var(--prism-card, #FFFFFF);
+  border: 0.67px solid rgba(15, 23, 42, 0.09);
+  box-shadow:
+    0 1px 3px rgba(15, 23, 42, 0.05),
+    0 10px 24px -14px rgba(15, 23, 42, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+:root[data-prism-brightness='light'] .kinetic-glass-strong {
+  background:
+    radial-gradient(110% 70% at 15% 0%, rgba(255, 255, 255, 0.9), transparent 56%),
+    radial-gradient(90% 85% at 92% 100%, color-mix(in oklab, var(--prism-accent, #007AFF) 12%, transparent), transparent 64%),
+    var(--prism-card, #FFFFFF);
+  border: 0.67px solid rgba(15, 23, 42, 0.12);
+  box-shadow:
+    0 4px 14px -4px rgba(15, 23, 42, 0.08),
+    0 18px 36px -18px rgba(15, 23, 42, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+:root[data-prism-brightness='light'] .liquid-glass,
+:root[data-prism-brightness='light'] .liquid-glass-strong {
+  background: rgba(255, 255, 255, 0.78);
+  border: 0.67px solid rgba(15, 23, 42, 0.11);
+  box-shadow:
+    0 10px 28px -10px rgba(15, 23, 42, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+:root[data-prism-brightness='light'] .liquid-dock-shell {
+  background: rgba(255, 255, 255, 0.68);
+  -webkit-backdrop-filter: blur(16px) saturate(205%);
+  backdrop-filter: blur(16px) saturate(205%);
+  border: 0.67px solid rgba(15, 23, 42, 0.12);
+  box-shadow:
+    0 10px 28px -6px rgba(15, 23, 42, 0.16),
+    0 1px 3px rgba(15, 23, 42, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -0.75px 0 rgba(15, 23, 42, 0.05);
+}
+
+:root[data-prism-brightness='light'] .prism-dock-rest-platter {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(241, 245, 249, 0.88) 100%);
+  box-shadow:
+    0 2px 8px -2px rgba(15, 23, 42, 0.10),
+    inset 0 0.75px 0 rgba(255, 255, 255, 1);
+}
+
+:root[data-prism-brightness='light'] .prism-ai-orb-surface {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(241, 245, 249, 0.95) 100%);
+  border: 0.75px solid rgba(15, 23, 42, 0.12);
+  box-shadow:
+    0 8px 20px -6px rgba(15, 23, 42, 0.18),
+    inset 0 0.75px 0 rgba(255, 255, 255, 1);
+}
+
+:root[data-prism-brightness='light'] .liquid-glass-droplet {
+  background: transparent;
+  border: none;
+}
+
+:root[data-prism-brightness='light'] .prism-segmented-track {
+  background: rgba(15, 23, 42, 0.06);
+  border-color: rgba(15, 23, 42, 0.08);
+  box-shadow: none;
+}
+
+:root[data-prism-brightness='light'] .prism-segmented-thumb {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: rgba(15, 23, 42, 0.08);
+  box-shadow:
+    0 2px 8px -2px rgba(15, 23, 42, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}

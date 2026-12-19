@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <!-- Scoped strictly for BUCT THEOL mobile task API when served over HTTP -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">course.buct.edu.cn</domain>
+    </domain-config>
+</network-security-config>

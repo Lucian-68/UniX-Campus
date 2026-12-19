@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Kept #FFFFFF because adaptive launcher_unix uses black unix_mark.png over @color/surface -->
+    <color name="surface">#FFFFFF</color>
+    <color name="obsidian_bg">#07090F</color>
+    <color name="cyan_aurora">#06B6D4</color>
+</resources>

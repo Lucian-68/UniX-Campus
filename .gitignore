@@ -1,0 +1,51 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+*.tsbuildinfo
+
+# Local environment & secrets
+.env
+.env.local
+.env.*.local
+auth-service/.env
+*.db
+*.sqlite
+
+# Logs & debug artifacts
+*.log
+npm-debug.log*
+.vite/
+.tmp/
+
+# Built Android APKs / bundles (distribute via GitHub Releases)
+*.apk
+*.aab
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties
+android/capacitor-cordova-android-plugins/
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json
+android/app/src/main/res/xml/config.xml
+
+# Local planning & design scratch artifacts
+.planning/
+.stitch/
+findings.md
+progress.md
+RESUME.md
+task_plan.md
+signature-mobile-preview.jpg
+ANDROID-MAPPING.md
+UI_COMPONENT_USAGE.md
+
+# OS / IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

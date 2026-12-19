@@ -1,0 +1,22 @@
+[Unit]
+Description=UniX isolated authentication service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=unix-auth
+Group=unix-auth
+WorkingDirectory=/opt/unix-auth
+EnvironmentFile=/etc/unix-auth.env
+ExecStart=/usr/bin/python3 /opt/unix-auth/server.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/unix-auth
+
+[Install]
+WantedBy=multi-user.target

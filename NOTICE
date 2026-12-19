@@ -1,0 +1,84 @@
+UniX — Copyright & Third-Party Open-Source Notices
+===================================================
+
+Copyright (C) 2026 moming-Q (https://github.com/moming-Q/Unix)
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version. See the LICENSE file in the repository root for full terms.
+
+Any redistribution, fork, derivative work, UI demonstration, or binary release
+MUST:
+  1. Preserve original copyright notices, author attribution (`moming-Q`), and
+     showcase watermarks;
+  2. Clearly document modifications made to source files;
+  3. Distribute derivative works under GNU GPL-3.0-or-later with complete
+     corresponding source code.
+
+-------------------------------------------------------------------------------
+1. Upstream GPL-3.0 Derived / Adapted Components
+-------------------------------------------------------------------------------
+
+* prism_ui (https://github.com/chen08209/prism_ui)
+  License: GNU General Public License v3.0 (GPL-3.0)
+  Attribution:
+    - `src/services/liquidGlassDropletWebGL.ts` adapts the two-pass liquid glass
+      refraction, Vogel-disc rimBlur, and spectral dispersion optical equations
+      from `chen08209/prism_ui/shaders/liquid_glass.frag` into a WebGL 1.0
+      droplet-only GPU renderer.
+    - `src/services/liquidGlassOptics.ts`, `src/utils/prismSpring.ts`, and
+      `src/services/prismTheme.ts` adapt specular rim geometry, analytical
+      2nd-order spring curves, rubber-band overdrag, and tonal surface ladder
+      concepts from `chen08209/prism_ui`.
+  Compliance:
+    - UniX is licensed under GNU GPL-3.0-or-later in full compliance with
+      `chen08209/prism_ui`'s GPL-3.0 terms, and preserves upstream attribution
+      headers in every adapted file.
+
+* FlClash (https://github.com/concord-net/FlClash)
+  License: GNU General Public License v3.0 (GPL-3.0)
+  Attribution:
+    - Visual ergonomics benchmark and micro-haptic interaction inspiration for
+      the bottom navigation droplet and segmented switcher. No source code was
+      copied from FlClash.
+
+-------------------------------------------------------------------------------
+2. Independent Clean-Room Campus Portal Implementations & Trademark Disclaimer
+-------------------------------------------------------------------------------
+
+* NWPU (`NwpuPortalPlugin.java`, `src/services/nwpuPortal.ts`, `src/services/nwpuParsers.ts`)
+* BUCT (`BuctPortalPlugin.java`, `src/services/buctPortal.ts`, `src/services/buctParsers.ts`)
+  - Written independently from scratch in Java (Capacitor) and TypeScript to
+    communicate directly between the user's local device and official public
+    university web portals.
+  - No source code from unlicensed or closed-source third-party repositories is
+    included in this project.
+  - "西北工业大学 / NWPU / 翱翔门户" and "北京化工大学 / BUCT / 北化在线" are
+    names/trademarks of their respective universities. UniX is an independent,
+    unofficial student open-source tool not affiliated with or endorsed by any
+    university.
+
+-------------------------------------------------------------------------------
+3. Open-Source Fonts (SIL Open Font License 1.1)
+-------------------------------------------------------------------------------
+
+* Noto Sans SC Variable — Copyright Google Inc. (SIL OFL 1.1)
+* Roboto Flex Variable — Copyright 2017 The Roboto Flex Project Authors (SIL OFL 1.1)
+* Space Grotesk — Copyright 2018 The Space Grotesk Project Authors (SIL OFL 1.1)
+* JetBrains Mono — Copyright 2020 The JetBrains Mono Project Authors (SIL OFL 1.1)
+
+No proprietary or non-free font binaries are redistributed in this repository.
+
+-------------------------------------------------------------------------------
+4. Core Open-Source Libraries
+-------------------------------------------------------------------------------
+
+* React & React DOM — MIT License (Meta Platforms, Inc.)
+* Vite & @vitejs/plugin-react — MIT License
+* Capacitor (@capacitor/core, @capacitor/android, @capacitor/local-notifications) — MIT License (Ionic)
+* Tailwind CSS — MIT License (Tailwind Labs, Inc.)
+* Motion — MIT License (Framer / Motion Division)
+* Lucide React — ISC License
+* React Router — MIT License (Remix Software Inc.)
+* read-excel-file — MIT License
