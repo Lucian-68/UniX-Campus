@@ -1,0 +1,34 @@
+name: 问题反馈（Bug Report）
+description: 反馈界面显示、液态玻璃动效、线性马达微振或高校教务同步异常
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: edition
+    attributes:
+      label: 使用版本
+      options:
+        - 西工大翱翔版 Android APK (com.zhixiaoyuan.stage3)
+        - 北化专属版 Android APK (com.zhixiaoyuan.buct)
+        - Web 本地预览版
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 设备与系统版本
+      placeholder: "例如：小米 14 / HyperOS 2 (Android 15)"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述与复现步骤
+      placeholder: "请简述触发路径、预期表现与实际现象（请勿粘贴真实学号、密码或 Cookie）"
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: 截图或录屏（可选）
+      placeholder: "可将脱敏后的截图直接拖入此处"

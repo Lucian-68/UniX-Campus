@@ -1,0 +1,36 @@
+name: 申请适配新高校（School Adapter Request）
+description: 提议接入你的高校教务系统或校园门户，或认领适配 PR
+title: "[School] 申请适配："
+labels: ["enhancement", "school-adapter"]
+body:
+  - type: input
+    id: school_name
+    attributes:
+      label: 高校名称
+      placeholder: "例如：XX大学"
+    validations:
+      required: true
+  - type: dropdown
+    id: jwxt_type
+    attributes:
+      label: 教务系统类型
+      options:
+        - 正方教务（新/旧版）
+        - 树维 / 金智教务
+        - 强智教务
+        - 学校自研 / 统一身份认证门户
+        - 不确定
+    validations:
+      required: true
+  - type: input
+    id: portal_url
+    attributes:
+      label: 教务 / 门户公开登录网址
+      placeholder: "仅填写公开入口 URL，切勿填写任何账号或密码"
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: 校外访问与期望同步的内容
+      placeholder: "例如：是否需要 WebVPN、作息节次、是否需要同步成绩/考务/作业平台；如你愿意协作测试或提交 PR 欢迎注明"
