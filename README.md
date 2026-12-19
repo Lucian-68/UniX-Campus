@@ -17,11 +17,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/moming-Q/Unix/releases/download/v1.0.0/UniX-NWPU-Aoxiang.apk"><strong>⬇ 下载西工大翱翔版 APK（16.79 MB）</strong></a>
+  <a href="https://github.com/moming-Q/Unix/releases/download/v1.0.0/UniX-NWPU-Aoxiang.apk"><strong>↓ 下载西工大翱翔版 APK（16.79 MB）</strong></a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="https://github.com/moming-Q/Unix/releases/download/v1.0.0/UniX-BUCT-Beihua.apk"><strong>⬇ 下载北化专属版 APK（16.79 MB）</strong></a>
+  <a href="https://github.com/moming-Q/Unix/releases/download/v1.0.0/UniX-BUCT-Beihua.apk"><strong>↓ 下载北化专属版 APK（16.79 MB）</strong></a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="https://github.com/moming-Q/Unix/releases/tag/v1.0.0">查看 Release 说明与 SHA-256</a>
+  <a href="https://github.com/moming-Q/Unix/releases/tag/v1.0.0">Release 说明与 SHA-256</a>
 </p>
 
 <p align="center">
@@ -52,27 +52,11 @@
 - **打开即同步的高校课表与学业看板**：自动拉取当前学期课表、GPA / 加权均分、考务倒计时、西工大宿舍电费与校园网费、以及北化在线 MEOL 待交作业 DDL，并可将作业一键推入审阅台管理。
 - **五大空间视图与多模态 AI 助手**：内置 3D 飞卡审阅台、时间轨 / 周网格双视图课表（含冲突检测与一键自愈）、3D 折叠卷宗资料库与象牙纸暗房精读，支持自定义 DeepSeek（含视觉模型识图）及 OpenAI 兼容端点解析拍照通知与 Excel / CSV / JSON 课表。
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/divider-light.svg" />
-    <img alt="" src="docs/assets/divider-dark.svg" width="100%" />
-  </picture>
-</p>
-
 ## 界面实拍
 
 | 子午线课表视图 | 3D 卷宗资料库 | 北化校园（深色） | 北化校园（浅色） |
 | :---: | :---: | :---: | :---: |
 | ![子午线课表](docs/assets/meridian-timeline.png) | ![课程资料库](docs/assets/wallet-vault.png) | ![北化深色](docs/assets/buct-campus-dark.png) | ![北化浅色](docs/assets/buct-campus-light.png) |
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/divider-light.svg" />
-    <img alt="" src="docs/assets/divider-dark.svg" width="100%" />
-  </picture>
-</p>
 
 ## 支持高校与适配新学校
 
@@ -90,14 +74,6 @@
 3. **实现原生直连插件与页面**：参考 `NwpuPortalPlugin.java` / `BuctPortalPlugin.java` 实现登录会话与数据同步桥接，在 [`MainActivity.java`](android/app/src/main/java/com/zhixiaoyuan/stage3/MainActivity.java) 注册即可复用全部液态玻璃与空间视图。
 
 想直接发起本校适配讨论或提交需求？请查阅 [贡献指南 (CONTRIBUTING.md)](CONTRIBUTING.md) 或使用 [新高校适配申请模板](https://github.com/moming-Q/Unix/issues/new?template=school_adapter.yml)。
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/divider-light.svg" />
-    <img alt="" src="docs/assets/divider-dark.svg" width="100%" />
-  </picture>
-</p>
 
 ## 快速开始与构建
 
