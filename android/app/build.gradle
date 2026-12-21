@@ -2,6 +2,7 @@ apply plugin: 'com.android.application'
 
 def schoolEdition = project.hasProperty('schoolEdition') ? project.property('schoolEdition').toString().toLowerCase() : 'nwpu'
 def isBuctEdition = (schoolEdition == 'buct')
+def buctTest = isBuctEdition && project.hasProperty('buctTest')
 
 android {
     namespace = "com.zhixiaoyuan.stage3"
@@ -9,12 +10,13 @@ android {
     buildToolsVersion "35.0.0"
     defaultConfig {
         applicationId isBuctEdition ? "com.zhixiaoyuan.buct" : "com.zhixiaoyuan.stage3"
+        if (buctTest) applicationIdSuffix ".test"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode isBuctEdition ? 1 : 33
-        versionName isBuctEdition ? "0.1.0-buct" : "0.1.0"
+        versionCode isBuctEdition ? 4 : 33
+        versionName isBuctEdition ? "0.1.3-buct" : "0.1.0"
         manifestPlaceholders = [
-            appLabel: isBuctEdition ? "UniX 北化" : "UniX"
+            appLabel: buctTest ? "UniX 北化测试" : (isBuctEdition ? "UniX 北化" : "UniX")
         ]
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {

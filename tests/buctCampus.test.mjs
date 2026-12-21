@@ -7,6 +7,7 @@ import {
   inferBuctSemesterStart,
   normalizeBuctDeadline,
   parseBuctExamsPayload,
+  orderBuctExams,
   parseBuctGradesPayload,
   parseBuctMeolBundle,
   parseBuctSchedulePayload,
@@ -296,4 +297,41 @@ test("MEOL Chinese deadline normalization, webAssignments sourceUrl preservation
   assert.match(jsSource, /\[?&\]t=hw/);
   assert.match(jsSource, /course_column_preview_transfer\.jsp/);
   assert.match(jsSource, /hwtask_blended\.jsp/);
+});
+
+test("BUCT normalizes exam dates, full-width ranges and seconds without treating minutes as hours", () => {
+  const exams = parseBuctExamsPayload([
+    { kcmc: 'A', kssj: '2026-9-1 9：00—11：00' },
+    { kcmc: 'B', kssj: '2026年12月23日 08:30:00-10:30:00' },
+    { kcmc: 'C', ksrq: '2026/12/24', kssj: '待定' },
+  ], new Date(2026, 11, 21));
+  assert.deepEqual(exams.map(e => [e.date, e.startTime, e.endTime, e.finished]), [
+    ['2026-09-01', '09:00', '11:00', true],
+    ['2026-12-23', '08:30', '10:30', false],
+    ['2026-12-24', '', '', false],
+  ]);
+});
+
+test('BUCT sorts same-day exams by time and updates already cached exam status at the end minute', () => {
+  const exams = parseBuctExamsPayload({data:{rows:[
+    { kcmc:'下午', kssj:'2026年12月26日 14:00:00-16:00:00' },
+    { kcmc:'待定', kssj:'未安排' },
+    { kcmc:'上午', ksrq:'2026/12/26', kskssj:'08：30', ksjssj:'10:30' },
+    { kcmc:'缺时间', ksrq:'2026.12.26' }
+  ]}}, new Date(2026,11,26,10,29));
+  assert.deepEqual(exams.map(e=>[e.name,e.startTime,e.endTime]),[
+    ['上午','08:30','10:30'],['下午','14:00','16:00'],['缺时间','',''],['待定','','']
+  ]);
+  assert.equal(exams[0].finished,false);
+  const updated = orderBuctExams(exams,new Date(2026,11,26,10,30));
+  assert.equal(updated[0].finished,true);
+  assert.equal(updated.filter(e=>!e.finished)[0].name,'下午');
+  assert.deepEqual(orderBuctExams(exams,new Date(2026,11,27)).map(e=>e.finished), [true,true,true,false]);
+});
+
+test('BUCT keeps unknown or invalid exam times unscheduled instead of inventing times', () => {
+  const [e] = parseBuctExamsPayload([{KCMC:'测试',KSSJ:'2026-02-30 25:30:00-28:00:00'}]);
+  assert.deepEqual([e.date,e.startTime,e.endTime],['','','']);
+  const [f] = parseBuctExamsPayload([{kcmc:'测试',kssj:'2026-12-26 14:00:00',jssj:'2026-12-26 16:00:00'}]);
+  assert.deepEqual([f.date,f.startTime,f.endTime],['2026-12-26','14:00','16:00']);
 });

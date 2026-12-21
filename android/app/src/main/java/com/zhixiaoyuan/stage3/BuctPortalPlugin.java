@@ -23,6 +23,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -43,6 +44,9 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.util.Locale;
@@ -65,7 +69,7 @@ import javax.crypto.spec.GCMParameterSpec;
  * Security invariants:
  *  - All credentials & session metadata stay strictly on-device (AES-GCM Keystore encrypted).
  *  - Restricted host allowlist (*.buct.edu.cn only) inside official login WebViews.
- *  - Synchronous WebView cookie wipe before switching accounts or starting fresh login.
+ *  - Reuse WebView sessions until the user signs out or changes accounts.
  */
 @CapacitorPlugin(name = "BuctPortal")
 public class BuctPortalPlugin extends Plugin {
@@ -89,6 +93,23 @@ public class BuctPortalPlugin extends Plugin {
     public static final String BUCT_WEBVPN_URL = "https://w.buct.edu.cn/";
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    // UI thread only. Keep the authenticated document and its sessionStorage alive
+    // between pressing Done and the immediately following Capacitor sync call.
+    private WebView pendingJw;
+    private final Runnable discardJw = () -> {
+        if (pendingJw != null) {
+            pendingJw.destroy();
+            pendingJw = null;
+        }
+    };
+
+    @Override
+    protected void handleOnDestroy() {
+        mainHandler.removeCallbacks(discardJw);
+        mainHandler.post(discardJw);
+        super.handleOnDestroy();
+    }
 
     private SharedPreferences prefs() {
         return getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
@@ -163,12 +184,21 @@ public class BuctPortalPlugin extends Plugin {
 
     private boolean isBuctCasLoginUrl(String url) {
         if (url == null) return false;
-        String lower = url.toLowerCase(Locale.ROOT);
-        return lower.contains("sidportal.buct.edu.cn")
-            || lower.contains("authserver.buct.edu.cn")
-            || lower.contains("experimental-auth-endpoint.buct.edu.cn")
-            || lower.contains("login_slogin.html")
-            || (lower.contains("w.buct.edu.cn") && (lower.contains("/login") || lower.contains("/users/sign_in")));
+        Uri u = Uri.parse(url);
+        String host = String.valueOf(u.getHost()).toLowerCase(Locale.ROOT);
+        String path = String.valueOf(u.getPath()).toLowerCase(Locale.ROOT);
+        return "https".equalsIgnoreCase(u.getScheme()) && (
+            host.equals("sidportal.buct.edu.cn") || host.equals("authserver.buct.edu.cn")
+            || (host.equals("jwglxt.buct.edu.cn") && path.contains("login_slogin"))
+            || (host.equals("w.buct.edu.cn") && (path.contains("/login") || path.contains("/users/sign_in"))));
+    }
+
+    private boolean isJwPage(String url, String mode) {
+        if (url == null || isBuctCasLoginUrl(url)) return false;
+        Uri u = Uri.parse(url);
+        String host = "webvpn".equals(mode) ? "w.buct.edu.cn" : "jwglxt.buct.edu.cn";
+        return "https".equalsIgnoreCase(u.getScheme()) && host.equalsIgnoreCase(u.getHost())
+            && u.getPath() != null && u.getPath().contains("/jwglxt/");
     }
 
     private boolean hasJwSessionCookie(String networkMode) {
@@ -234,7 +264,7 @@ public class BuctPortalPlugin extends Plugin {
         long authTs = prefs().getLong(KEY_AUTH_TS, 0L);
         boolean hasCookie = hasJwSessionCookie(mode);
         JSObject out = new JSObject();
-        out.put("connected", hasCookie || authTs > 0);
+        out.put("connected", hasCookie && authTs > 0);
         out.put("hasWebCookie", hasCookie);
         out.put("username", user);
         out.put("networkMode", mode);
@@ -246,6 +276,7 @@ public class BuctPortalPlugin extends Plugin {
 
     @PluginMethod
     public void logout(PluginCall call) {
+        mainHandler.post(discardJw);
         prefs().edit().clear().apply();
         clearWebViewCookiesBlocking();
         JSObject out = new JSObject();
@@ -256,7 +287,7 @@ public class BuctPortalPlugin extends Plugin {
     /**
      * Channel 1: In-app official BUCT CAS login with automated form fill (and seamless
      * visible fallback if BUCT triggers slider/WeCom QR/CAPTCHA or WebVPN verification).
-     * Automatically chains JWGLXT -> MEOL SSO in the same WebView session before returning.
+     * Wait for explicit confirmation before leaving the official site.
      */
     @PluginMethod
     public void loginWithCredentials(PluginCall call) {
@@ -269,6 +300,11 @@ public class BuctPortalPlugin extends Plugin {
             return;
         }
 
+        String previous = prefs().getString(KEY_USERNAME, "");
+        boolean switchingUser = previous != null && !previous.isEmpty() && !previous.equals(username);
+        if (switchingUser) {
+            prefs().edit().remove(KEY_AUTH_TS).remove(KEY_WEBVPN_JW_BASE).remove(KEY_WEBVPN_MEOL_BASE).apply();
+        }
         prefs().edit()
             .putString(KEY_USERNAME, username)
             .putString(KEY_NETWORK_MODE, networkMode)
@@ -279,7 +315,7 @@ public class BuctPortalPlugin extends Plugin {
             ? "北京化工大学 · WebVPN 统一认证"
             : "北京化工大学 · 统一身份认证";
 
-        openInteractiveWebViewInternal(call, startUrl, title, networkMode, true, username, password);
+        openInteractiveWebViewInternal(call, startUrl, title, networkMode, true, switchingUser, username, password);
     }
 
     /**
@@ -291,10 +327,10 @@ public class BuctPortalPlugin extends Plugin {
         final String defaultUrl = "webvpn".equals(networkMode) ? BUCT_WEBVPN_URL : BUCT_CAS_JW_URL;
         final String url = call.getString("url", defaultUrl);
         final String title = call.getString("title", "北京化工大学 · 统一身份认证");
-        final boolean clearBeforeOpen = Boolean.TRUE.equals(call.getBoolean("clearBeforeOpen", false));
+        final boolean loginFlow = Boolean.TRUE.equals(call.getBoolean("loginFlow", false));
 
         prefs().edit().putString(KEY_NETWORK_MODE, networkMode).apply();
-        openInteractiveWebViewInternal(call, url, title, networkMode, clearBeforeOpen, "", "");
+        openInteractiveWebViewInternal(call, url, title, networkMode, loginFlow, false, "", "");
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -303,7 +339,8 @@ public class BuctPortalPlugin extends Plugin {
         final String targetUrl,
         final String title,
         final String networkMode,
-        final boolean clearBeforeOpen,
+        final boolean loginFlow,
+        final boolean switchingUser,
         final String autofillUser,
         final String autofillPass
     ) {
@@ -314,6 +351,7 @@ public class BuctPortalPlugin extends Plugin {
         }
 
         final Runnable launch = () -> {
+            discardJw.run();
             final Dialog dialog = new Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
@@ -338,7 +376,8 @@ public class BuctPortalPlugin extends Plugin {
             bar.addView(titleView, titleLp);
 
             Button doneBtn = new Button(activity);
-            doneBtn.setText("完成并同步");
+            final boolean academicPortal = loginFlow || targetUrl.startsWith(BUCT_JW_BASE);
+            doneBtn.setText(academicPortal ? "完成并同步" : "返回应用");
             doneBtn.setTextColor(Color.WHITE);
             doneBtn.setTextSize(12f);
             doneBtn.setBackgroundColor(Color.parseColor("#FF5E3A"));
@@ -350,11 +389,10 @@ public class BuctPortalPlugin extends Plugin {
 
             // Helpful status banner (especially guides WebVPN users)
             TextView hintView = new TextView(activity);
-            hintView.setText("webvpn".equals(networkMode)
-                ? "WebVPN 模式：登录后请依次点开一次「教务系统」和「北化在线」，再点右上角「完成并同步」"
-                : (!autofillUser.isEmpty()
-                    ? "正在自动填写北化统一认证，如遇验证码/企业微信扫码请完成验证，登录成功后自动跳转同步"
-                    : "支持学号密码 / 企业微信扫码登录；进入教务首页后将自动同步课表、成绩与北化在线作业"));
+            hintView.setText(!loginFlow ? (targetUrl.startsWith(BUCT_JW_BASE) ? "可在「信息查询」中查看个人课表与考试信息，返回时同步。" : "请在官方网页完成操作后返回应用。")
+                : "webvpn".equals(networkMode)
+                    ? "请先在 WebVPN 中打开教务系统，看到教务首页后点「完成并同步」。"
+                    : "请登录教务系统，打开「信息查询 → 个人课表查询」，看到课表后点「完成并同步」。");
             hintView.setTextColor(Color.parseColor("#94A3B8"));
             hintView.setTextSize(11f);
             hintView.setBackgroundColor(Color.parseColor("#111622"));
@@ -376,24 +414,31 @@ public class BuctPortalPlugin extends Plugin {
             final AtomicBoolean settled = new AtomicBoolean(false);
             final AtomicBoolean submittedOnce = new AtomicBoolean(false);
             final AtomicBoolean jwVerified = new AtomicBoolean(false);
-            final AtomicBoolean meolHandoffStarted = new AtomicBoolean(false);
 
             final Runnable finishSuccess = () -> {
                 if (!settled.compareAndSet(false, true)) return;
                 CookieManager.getInstance().flush();
-                prefs().edit().putLong(KEY_AUTH_TS, System.currentTimeMillis()).apply();
+                if (jwVerified.get()) prefs().edit().putLong(KEY_AUTH_TS, System.currentTimeMillis()).apply();
                 try {
-                    webView.stopLoading();
-                    webView.destroy();
+                    root.removeView(webView);
+                    webView.setWebViewClient(new WebViewClient());
+                    if (academicPortal && jwVerified.get() && isJwPage(webView.getUrl(), networkMode)) {
+                        pendingJw = webView;
+                        mainHandler.removeCallbacks(discardJw);
+                        mainHandler.postDelayed(discardJw, 45000);
+                    } else {
+                        webView.stopLoading();
+                        webView.destroy();
+                    }
                 } catch (Exception ignored) {}
                 try {
                     dialog.dismiss();
                 } catch (Exception ignored) {}
                 JSObject res = new JSObject();
                 res.put("closed", true);
-                res.put("authenticated", jwVerified.get() || hasJwSessionCookie(networkMode));
+                res.put("authenticated", jwVerified.get());
                 res.put("jwReady", jwVerified.get());
-                res.put("meolHandoffDone", meolHandoffStarted.get());
+
                 res.put("lastUrl", lastUrlHolder[0]);
                 res.put("networkMode", networkMode);
                 call.resolve(res);
@@ -410,14 +455,10 @@ public class BuctPortalPlugin extends Plugin {
                 }
 
                 @Override
-                public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse errorResponse) {
-                    if (request != null && request.isForMainFrame() && errorResponse != null) {
-                        int code = errorResponse.getStatusCode();
-                        String errUrl = request.getUrl() != null ? request.getUrl().toString().toLowerCase(Locale.ROOT) : "";
-                        if (code >= 500 && errUrl.contains("course.buct.edu.cn") && meolHandoffStarted.get()) {
-                            hintView.setText("北化在线服务端当前返回 " + code + " 维护异常，已保留正方教务会话，正在返回同步...");
-                            mainHandler.postDelayed(finishSuccess, 750);
-                        }
+                public void onReceivedHttpError(WebView view, WebResourceRequest req, WebResourceResponse res) {
+                    if (req.isForMainFrame()) {
+                        jwVerified.set(false);
+                        hintView.setText("网页返回 HTTP " + res.getStatusCode() + "，请返回重试或切换网络。");
                     }
                 }
 
@@ -429,52 +470,42 @@ public class BuctPortalPlugin extends Plugin {
                     }
                     CookieManager.getInstance().flush();
 
-                    String lower = loadedUrl == null ? "" : loadedUrl.toLowerCase(Locale.ROOT);
-
                     // 1. Auto-fill CAS form in Channel 1 (handles BUCT iframeObj & direct forms safely)
+                    if (isBuctCasLoginUrl(loadedUrl)) jwVerified.set(false);
                     if (!autofillUser.isEmpty() && !submittedOnce.get() && isBuctCasLoginUrl(loadedUrl)) {
                         scheduleCasAutoFill(view, autofillUser, autofillPass, submittedOnce, settled, 0);
                         return;
                     }
 
-                    // 2. Direct mode: once landed on JWGLXT homepage, chain silent MEOL SSO handoff!
-                    if ("direct".equals(networkMode)
-                        && lower.contains("jwglxt.buct.edu.cn")
-                        && !lower.contains("login_slogin")
-                        && (lower.contains("/jwglxt/") || lower.contains("index_initmenu"))) {
-                        jwVerified.set(true);
-                        if (!meolHandoffStarted.getAndSet(true)) {
-                            hintView.setText("教务系统已认证，正在自动打通北化在线作业平台...");
-                            mainHandler.postDelayed(() -> {
-                                if (!settled.get()) {
-                                    view.loadUrl(BUCT_MEOL_SSO);
-                                }
-                            }, 350);
-                        }
-                        return;
-                    }
-
-                    // 3. Direct mode: if MEOL returns HTTP 500 Internal Server Error, don't stall on black error page
-                    if ("direct".equals(networkMode) && meolHandoffStarted.get() && lower.contains("course.buct.edu.cn")) {
-                        view.evaluateJavascript(
-                            "(function(){var t=(document.body&&document.body.innerText)||'';return /internal server error|http status 500|502 bad gateway|503 service/i.test(t)?'ERR500':'OK';})()",
-                            resVal -> {
-                                if (settled.get()) return;
-                                if (String.valueOf(resVal).contains("ERR500")) {
-                                    hintView.setText("北化在线服务端当前维护中（HTTP 500），已保留教务登录，正在同步课表...");
-                                    mainHandler.postDelayed(finishSuccess, 750);
-                                } else if (lower.contains("/meol/") && !lower.contains("sso_login")) {
-                                    hintView.setText("教务与北化在线双平台均已打通，正在返回同步...");
-                                    mainHandler.postDelayed(finishSuccess, 450);
-                                }
-                            }
-                        );
-                    }
+                    // Browsing the portal must not navigate away or hand off to MEOL.
+                    if (!isJwPage(loadedUrl, networkMode) || settled.get()) return;
+                    view.evaluateJavascript(
+                        "!!(document.body && (() => {for (const e of document.querySelectorAll('input[type=password]')) if (e.getClientRects().length) return false; return true;})() && " +
+                        "(document.querySelector('#sessionUserKey,#xh,#yhm,.navbar-nav,#cdNav') || " +
+                        "/个人课表|信息查询|退出登录|安全退出|学生课表|教学管理信息服务平台/.test(document.body.innerText) || " +
+                        "(/index_initmenu/i.test(location.pathname) && document.body.innerText.trim().length > 10)))",
+                        value -> {
+                            if (settled.get() || !isJwPage(view.getUrl(), networkMode) || !"true".equals(value)) return;
+                            jwVerified.set(true);
+                            hintView.setText("教务已打开。建议先打开个人课表，再点右上角「完成并同步」。");
+                        });
                 }
             });
 
-            doneBtn.setOnClickListener(v -> finishSuccess.run());
-            dialog.setOnCancelListener(d -> finishSuccess.run());
+            doneBtn.setOnClickListener(v -> {
+                // Some portal skins have no recognizable home markers. A manual
+                // completion still has to pass the authenticated data request.
+                if (loginFlow && !isJwPage(webView.getUrl(), networkMode) && !jwVerified.get()) {
+                    hintView.setText("请先进入北化教务系统。若要取消，请按系统返回键。");
+                    return;
+                }
+                if (isJwPage(webView.getUrl(), networkMode)) jwVerified.set(true);
+                finishSuccess.run();
+            });
+            dialog.setOnCancelListener(d -> {
+                if (loginFlow) jwVerified.set(false);
+                finishSuccess.run();
+            });
 
             root.addView(webView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -483,7 +514,7 @@ public class BuctPortalPlugin extends Plugin {
             webView.loadUrl(targetUrl);
         };
 
-        if (clearBeforeOpen) {
+        if (switchingUser) {
             new Thread(() -> {
                 clearWebViewCookiesBlocking();
                 mainHandler.post(launch);
@@ -503,7 +534,7 @@ public class BuctPortalPlugin extends Plugin {
     ) {
         if (settled.get() || submittedOnce.get() || attempt > 6) return;
         mainHandler.postDelayed(() -> {
-            if (settled.get() || submittedOnce.get()) return;
+            if (settled.get() || submittedOnce.get() || !isBuctCasLoginUrl(view.getUrl())) return;
             String js = "(function(){"
                 + "var u=" + JSONObject.quote(username) + ",p=" + JSONObject.quote(password) + ";"
                 + "var docs=[document];"
@@ -513,19 +544,20 @@ public class BuctPortalPlugin extends Plugin {
                 + "var setVal=function(el,v){var w=el.ownerDocument.defaultView||window;var d=Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype,'value');if(d&&d.set)d.set.call(el,v);else el.value=v;el.dispatchEvent(new w.Event('input',{bubbles:true}));el.dispatchEvent(new w.Event('change',{bubbles:true}));};"
                 + "for(var k=0;k<docs.length;k++){"
                 + "  var d=docs[k];"
-                + "  var ins=Array.prototype.slice.call(d.querySelectorAll('input')).filter(vis);"
-                + "  var pIn=ins.find(function(e){return e.id!=='hidMm'&&(String(e.type||'').toLowerCase()==='password'||/^(password|passwd|pwd|mm)$/i.test(String(e.name||'').trim())||e.id==='mm');});"
+                + "  function firstVisible(list,pred){for(var j=0;j<list.length;j++){var el=list[j];if(vis(el)&&(!pred||pred(el)))return el;}}"
+                + "  var ins=d.querySelectorAll('input');"
+                + "  var pIn=firstVisible(ins,function(e){return e.id!=='hidMm'&&(String(e.type||'').toLowerCase()==='password'||/^(password|passwd|pwd|mm)$/i.test(String(e.name||'').trim())||e.id==='mm');});"
                 + "  if(!pIn){"
-                + "    var tabs=Array.prototype.slice.call(d.querySelectorAll('button,a,[role=button],[data-login-type],[title]')).filter(vis);"
-                + "    var t=tabs.find(function(e){return /用户名密码|账号密码|密码登录|password/i.test([e.textContent,e.getAttribute('title'),e.getAttribute('data-login-type')].filter(Boolean).join(' '));});"
+                + "    var tabs=d.querySelectorAll('button,a,[role=button],[data-login-type],[title]');"
+                + "    var t=firstVisible(tabs,function(e){return /用户名密码|账号密码|密码登录|password/i.test([e.textContent,e.getAttribute('title'),e.getAttribute('data-login-type')].join(' '));});"
                 + "    if(t){t.click();return 'tab-clicked';}"
                 + "    continue;"
                 + "  }"
                 + "  var uIn=d.querySelector('input[name=username],input[name=userName],input[name=account],input[name=yhm],input#username,input#yhm');"
-                + "  if(!uIn||!vis(uIn))uIn=ins.find(function(e){return e!==pIn&&['hidden','submit','button','checkbox','radio'].indexOf(String(e.type||'').toLowerCase())<0;});"
+                + "  if(!uIn||!vis(uIn))uIn=firstVisible(ins,function(e){return e!==pIn&&['hidden','submit','button','checkbox','radio'].indexOf(String(e.type||'').toLowerCase())<0;});"
                 + "  if(!uIn)continue;"
                 + "  setVal(uIn,u);setVal(pIn,p);"
-                + "  var btn=Array.prototype.slice.call(d.querySelectorAll('button[type=submit],input[type=submit],button.login-btn,button.btn-submit,.vanbtn,#dl,a.btn-login,button[name=login]')).find(vis);"
+                + "  var btn=firstVisible(d.querySelectorAll('button[type=submit],input[type=submit],button.login-btn,button.btn-submit,.vanbtn,#dl,a.btn-login,button[name=login]'));"
                 + "  if(btn){btn.click();}else if(pIn.form&&pIn.form.requestSubmit){pIn.form.requestSubmit();}else if(pIn.form){pIn.form.submit();}"
                 + "  return 'submitted';"
                 + "}"
@@ -551,14 +583,29 @@ public class BuctPortalPlugin extends Plugin {
         final String networkMode = "webvpn".equals(call.getString("networkMode", prefs().getString(KEY_NETWORK_MODE, "direct")))
             ? "webvpn" : "direct";
         final String jwBase = resolveJwBase(networkMode);
+        if ("webvpn".equals(networkMode) && !jwBase.startsWith(BUCT_WEBVPN_URL)) {
+            JSObject result = new JSObject();
+            result.put("needsInteractiveLogin", true);
+            result.put("message", "请先在 WebVPN 中打开教务系统，再点完成并同步。");
+            call.resolve(result);
+            return;
+        }
         final String entryUrl = jwBase + "xtgl/index_initMenu.html";
+        final String collector;
+        try {
+            collector = buildBuctJwglxtCollectorScript(jwBase, call.getBoolean("includeSchedule", true),
+                call.getBoolean("includeAcademic", true));
+        } catch (IOException e) {
+            call.reject("未能加载教务同步组件");
+            return;
+        }
 
         runHiddenWebViewCollector(
             entryUrl,
             "jwglxt",
             networkMode,
             35_000L,
-            buildBuctJwglxtCollectorScript(jwBase),
+            collector,
             call
         );
     }
@@ -603,7 +650,13 @@ public class BuctPortalPlugin extends Plugin {
 
         mainHandler.post(() -> {
             final FrameLayout decor = (FrameLayout) activity.getWindow().getDecorView();
-            final WebView webView = new WebView(activity);
+            final boolean jw = "jwglxt".equals(modeTag);
+            final boolean reuse = jw && pendingJw != null && isJwPage(pendingJw.getUrl(), networkMode);
+            final WebView webView = reuse ? pendingJw : new WebView(activity);
+            if (reuse) {
+                mainHandler.removeCallbacks(discardJw);
+                pendingJw = null;
+            }
             webView.setVisibility(View.INVISIBLE);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(1, 1);
             decor.addView(webView, lp);
@@ -617,6 +670,7 @@ public class BuctPortalPlugin extends Plugin {
 
             final AtomicBoolean done = new AtomicBoolean(false);
             final AtomicBoolean injected = new AtomicBoolean(false);
+            final AtomicBoolean silentSsoTried = new AtomicBoolean(false);
 
             final Runnable cleanup = () -> {
                 try {
@@ -631,14 +685,14 @@ public class BuctPortalPlugin extends Plugin {
                 if (done.compareAndSet(false, true)) {
                     cleanup.run();
                     JSObject err = new JSObject();
-                    err.put("needsInteractiveLogin", true);
+                    err.put("ok", false);
                     err.put("message", "连接北化平台超时，请检查网络或切换「校外 WebVPN」后重新登录");
                     call.resolve(err);
                 }
             };
             mainHandler.postDelayed(timeoutTask, timeoutMs);
 
-            webView.addJavascriptInterface(new Object() {
+            class ResultHandler {
                 @JavascriptInterface
                 public void postResult(final String jsonStr) {
                     mainHandler.post(() -> {
@@ -646,8 +700,9 @@ public class BuctPortalPlugin extends Plugin {
                         mainHandler.removeCallbacks(timeoutTask);
                         cleanup.run();
                         try {
-                            prefs().edit().putLong(KEY_LAST_SYNC_TS, System.currentTimeMillis()).apply();
-                            call.resolve(new JSObject(jsonStr));
+                            JSObject result = new JSObject(jsonStr);
+                            if (result.optBoolean("ok")) prefs().edit().putLong(KEY_LAST_SYNC_TS, System.currentTimeMillis()).apply();
+                            call.resolve(result);
                         } catch (Exception e) {
                             call.reject("北化数据解析失败: " + e.getMessage());
                         }
@@ -661,24 +716,39 @@ public class BuctPortalPlugin extends Plugin {
                         mainHandler.removeCallbacks(timeoutTask);
                         cleanup.run();
                         JSObject out = new JSObject();
-                        out.put("needsInteractiveLogin", true);
+                        out.put("ok", false);
                         out.put("message", msg != null ? msg : "北化会话已过期，请重新登录");
                         call.resolve(out);
                     });
                 }
-            }, "UnixBuctBridge");
+            }
+            final ResultHandler handler = new ResultHandler();
+            if (!reuse) webView.addJavascriptInterface(handler, "UnixBuctBridge");
 
             webView.setWebViewClient(new WebViewClient() {
+                @Override
+                public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                    if (!request.isForMainFrame() || !done.compareAndSet(false, true)) return;
+                    mainHandler.removeCallbacks(timeoutTask);
+                    cleanup.run();
+                    JSObject out = new JSObject();
+                    out.put("ok", false);
+                    out.put("message", "无法连接北化平台，请检查网络或尝试 WebVPN");
+                    call.resolve(out);
+                }
+
                 @Override
                 public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse errorResponse) {
                     if (done.get() || request == null || !request.isForMainFrame() || errorResponse == null) return;
                     int code = errorResponse.getStatusCode();
-                    if (code >= 500) {
+                    if (code >= 400) {
                         if (done.compareAndSet(false, true)) {
                             mainHandler.removeCallbacks(timeoutTask);
                             cleanup.run();
                             JSObject out = new JSObject();
-                            out.put("serverMaintenance", true);
+                            out.put("ok", false);
+                            out.put("serverMaintenance", code >= 500);
+                            out.put("needsInteractiveLogin", code == 401);
                             out.put("httpStatus", code);
                             out.put("message", "meol".equals(modeTag)
                                 ? "北化在线（course.buct.edu.cn）服务端当前返回 HTTP " + code + " 维护/故障，请待学校恢复后点作业卡片刷新"
@@ -696,8 +766,14 @@ public class BuctPortalPlugin extends Plugin {
                     }
                     String lower = loadedUrl == null ? "" : loadedUrl.toLowerCase(Locale.ROOT);
 
-                    // Bounced to CAS login or WebVPN login -> tell UI to open official login modal
+                    // A stale JW cookie can still be renewed by the official SSO
+                    // session. Never open an interactive page during a refresh.
                     if (isBuctCasLoginUrl(loadedUrl)) {
+                        if (jw && "direct".equals(networkMode) && !injected.get()
+                                && silentSsoTried.compareAndSet(false, true)) {
+                            view.loadUrl(BUCT_CAS_JW_URL);
+                            return;
+                        }
                         if (done.compareAndSet(false, true)) {
                             mainHandler.removeCallbacks(timeoutTask);
                             cleanup.run();
@@ -705,14 +781,14 @@ public class BuctPortalPlugin extends Plugin {
                             out.put("needsInteractiveLogin", true);
                             out.put("message", "webvpn".equals(networkMode)
                                 ? "请先在 WebVPN 中完成登录并点开教务/北化在线"
-                                : "北化统一身份认证会话未建立，请登录一次即可同步");
+                                : "教务会话已过期，保留本地数据。需要时点右上角登录。");
                             call.resolve(out);
                         }
                         return;
                     }
 
                     boolean ready = false;
-                    if ("jwglxt".equals(modeTag) && (lower.contains("/jwglxt/") || lower.contains("index_initmenu"))) {
+                    if ("jwglxt".equals(modeTag) && isJwPage(loadedUrl, networkMode)) {
                         ready = true;
                     } else if ("meol".equals(modeTag) && lower.contains("/meol/") && !lower.contains("sso_login")) {
                         ready = true;
@@ -720,7 +796,7 @@ public class BuctPortalPlugin extends Plugin {
 
                     if (ready && injected.compareAndSet(false, true)) {
                         mainHandler.postDelayed(() -> {
-                            if (!done.get()) {
+                            if (!done.get() && (!"jwglxt".equals(modeTag) || isJwPage(view.getUrl(), networkMode))) {
                                 view.evaluateJavascript(collectorJs, null);
                             }
                         }, 450);
@@ -728,97 +804,49 @@ public class BuctPortalPlugin extends Plugin {
                 }
             });
 
-            webView.loadUrl(entryUrl);
+            if (!reuse) {
+                webView.loadUrl(entryUrl);
+                return;
+            }
+            // Android JS interfaces only become visible after a navigation.
+            // Read a one-shot result from the live document without reloading it.
+            injected.set(true);
+            String run = "(function(){window.__unixJwResult=null;const UnixBuctBridge={"
+                + "postResult:s=>{window.__unixJwResult=JSON.parse(s)},"
+                + "postError:m=>{window.__unixJwResult={ok:false,message:m}}};"
+                + collectorJs + "return true;})()";
+            webView.evaluateJavascript(run, started -> {
+                if (!"true".equals(started)) {
+                    handler.postError("当前页面无法读取，请在北化页点重试");
+                    return;
+                }
+                mainHandler.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (done.get()) return;
+                        if (!isJwPage(webView.getUrl(), networkMode)) {
+                            handler.postError("教务页面正在跳转，请稍后重试");
+                            return;
+                        }
+                        webView.evaluateJavascript("window.__unixJwResult || null", json -> {
+                            if (done.get()) return;
+                            if (json != null && json.startsWith("{")) handler.postResult(json);
+                            else mainHandler.postDelayed(this, 200);
+                        });
+                    }
+                }, 150);
+            });
         });
     }
 
-    private String buildBuctJwglxtCollectorScript(String jwBaseHint) {
-        return "(async function(){"
-            + "try{"
-            + "  var href = location.href;"
-            + "  var idx = href.indexOf('/jwglxt/');"
-            + "  var BASE = idx > 0 ? href.slice(0, idx + 8) : " + JSONObject.quote(jwBaseHint) + ";"
-            + "  var formPost = async function(path, params){"
-            + "    var fd = new URLSearchParams();"
-            + "    Object.keys(params || {}).forEach(function(k){ if(params[k]!==undefined && params[k]!==null) fd.set(k, String(params[k])); });"
-            + "    var r = await fetch(BASE + path, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' }, body: fd.toString() });"
-            + "    var txt = await r.text();"
-            + "    try { return JSON.parse(txt); } catch(e) { return { _rawText: txt.slice(0, 6000) }; }"
-            + "  };"
-            + "  var getText = async function(path){"
-            + "    var r = await fetch(BASE + path, { credentials: 'include' });"
-            + "    return await r.text();"
-            + "  };"
-            + "  var homeProfile = {};"
-            + "  var nameEl = document.querySelector('#yhm,#userName,.user-name,.media-heading,.glyphicon-user');"
-            + "  if (nameEl) { var nt = String((nameEl.parentElement||nameEl).innerText||'').replace(/\\s+/g,' ').trim(); if (nt && !/^(用户名|登录|用户登录)$/.test(nt)) homeProfile.name = nt; }"
-            + "  var idEl = document.querySelector('#xh,#studentId,#sessionUserKey,[name=\"xh\"],[name=\"sessionUserKey\"]');"
-            + "  if (idEl) { var iv = String(idEl.value||idEl.getAttribute('value')||'').trim(); if (iv) homeProfile.studentId = iv; }"
-            // 1. Schedule index -> discover current xnm/xqm, hidden #ajaxForm fields & POST kbList + xsxx
-            + "  var schHtml = await getText('kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default');"
-            + "  var dp = new DOMParser();"
-            + "  var schDoc = dp.parseFromString(schHtml, 'text/html');"
-            + "  var pickSel = function(doc, sels){ for(var i=0;i<sels.length;i++){ var el=doc.querySelector(sels[i]); if(!el)continue; if(el.tagName==='SELECT'){ var op=el.querySelector('option[selected]')||el.options[el.selectedIndex]; if(op&&op.value) return {v:op.value,l:op.textContent.trim()}; } else if(el.value) return {v:el.value,l:''}; } return null; };"
-            + "  var formBase = {};"
-            + "  var ajaxForm = schDoc.querySelector('#ajaxForm, form');"
-            + "  if (ajaxForm) { ajaxForm.querySelectorAll('input[name], select[name]').forEach(function(el){ var nm=el.getAttribute('name'); if(!nm||el.disabled)return; var tp=(el.getAttribute('type')||'').toLowerCase(); if((tp==='checkbox'||tp==='radio')&&!el.checked)return; if(el.tagName==='SELECT'){ var op=el.querySelector('option[selected]')||el.options[el.selectedIndex]; if(op) formBase[nm]=op.value||''; } else if(tp!=='button'&&tp!=='submit'){ formBase[nm]=el.value||el.getAttribute('value')||''; } }); }"
-            + "  var xnmObj = pickSel(schDoc, ['#xnm','select[name=xnm]','input[name=xnm]']);"
-            + "  var xqmObj = pickSel(schDoc, ['#xqm','select[name=xqm]','input[name=xqm]']);"
-            + "  var nowD = new Date();"
-            + "  var defYear = nowD.getMonth() >= 7 ? String(nowD.getFullYear()) : String(nowD.getFullYear() - 1);"
-            + "  var defTerm = (nowD.getMonth() >= 1 && nowD.getMonth() <= 6) ? '12' : '3';"
-            + "  var xnm = (xnmObj && xnmObj.v) ? xnmObj.v : defYear;"
-            + "  var xqm = (xqmObj && xqmObj.v) ? xqmObj.v : defTerm;"
-            + "  var schedulePayload = await formPost('kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N2151', Object.assign({}, formBase, { xnm: xnm, xqm: xqm, kzlx: 'ck' }));"
-            + "  if (!schedulePayload || (!(Array.isArray(schedulePayload.kbList) && schedulePayload.kbList.length) && !(Array.isArray(schedulePayload.items) && schedulePayload.items.length))) {"
-            + "    var alt1 = await formPost('kbcx/xskbcx_cxXsgrkb.html', { xnm: xnm, xqm: xqm });"
-            + "    if (alt1 && ((Array.isArray(alt1.kbList) && alt1.kbList.length) || (Array.isArray(alt1.items) && alt1.items.length))) schedulePayload = alt1;"
-            + "  }"
-            + "  if (!schedulePayload || (!(Array.isArray(schedulePayload.kbList) && schedulePayload.kbList.length) && !(Array.isArray(schedulePayload.items) && schedulePayload.items.length))) {"
-            + "    var alt2 = await formPost('kbcx/xskbcx_cxXsKb.html?gnmkdm=N2151', { xnm: xnm, xqm: xqm });"
-            + "    if (alt2 && ((Array.isArray(alt2.kbList) && alt2.kbList.length) || (Array.isArray(alt2.items) && alt2.items.length))) schedulePayload = alt2;"
-            + "  }"
-            // Auto-detect current teaching week ONLY from explicit current-week markers (never raw dropdowns/course weeks)
-            + "  var currentWeek = null;"
-            + "  var scanCurrentWeek = function(txt){"
-            + "    var clean = String(txt || '').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ');"
-            + "    var m = clean.match(/(?:当前(?:为|是)?|本学期(?:当前)?|现在(?:是)?|教学周次?[:：])\\s*第?\\s*(\\d{1,2})\\s*(?:教学)?周/);"
-            + "    if (!m) return null;"
-            + "    var n = Number(m[1]);"
-            + "    return (Number.isInteger(n) && n >= 1 && n <= 24) ? n : null;"
-            + "  };"
-            + "  currentWeek = scanCurrentWeek(document.body ? document.body.innerText : '');"
-            + "  if (!currentWeek) { try { var areaHtml = await getText('xtgl/index_cxAreaFive.html'); currentWeek = scanCurrentWeek(areaHtml); } catch(e) {} }"
-            // 2. Grades (all terms)
-            + "  var qm = { _search: 'false', nd: String(Date.now()), 'queryModel.showCount': '200', 'queryModel.currentPage': '1', 'queryModel.sortName': '', 'queryModel.sortOrder': 'asc', time: '0' };"
-            + "  var gradesPayload = await formPost('cjcx/cjcx_cxXsgrcj.html?doType=query&gnmkdm=N305005', Object.assign({ xnm: '', xqm: '', sfzgcj: '' }, qm));"
-            + "  if (!gradesPayload || !Array.isArray(gradesPayload.items)) {"
-            + "    gradesPayload = await formPost('cjcx/cjcx_cxDgXscj.html?doType=query&gnmkdm=N305005', Object.assign({ xnm: '', xqm: '', sfzgcj: '' }, qm));"
-            + "  }"
-            // 3. Official GPA from xsxyqk
-            + "  var officialGpa = null;"
-            + "  try {"
-            + "    var xyHtml = await getText('xsxy/xsxyqk_cxXsxyqkIndex.html?gnmkdm=N105515&layout=default');"
-            + "    var xyDoc = dp.parseFromString(xyHtml, 'text/html');"
-            + "    var gpaNode = xyDoc.querySelector('a[name=\"showGpa\"]');"
-            + "    var gpaSrc = gpaNode && gpaNode.nextElementSibling ? gpaNode.nextElementSibling.textContent : (xyDoc.body ? xyDoc.body.textContent : xyHtml);"
-            + "    var gm = String(gpaSrc || '').match(/(?:GPA|平均学分绩点|平均绩点)\\s*[:：）)]*\\s*([0-4](?:\\.\\d{1,3})?)/i) || String(gpaSrc || '').match(/([0-4]\\.\\d{2,3})/);"
-            + "    if (gm) officialGpa = Number(gm[1]);"
-            + "  } catch(e) {}"
-            // 4. Exams for active term
-            + "  var examsPayload = await formPost('kwgl/kscx_cxXsksxxIndex.html?doType=query&gnmkdm=N358105', Object.assign({ xnm: xnm, xqm: xqm }, qm));"
-            // 5. Academic notices (dbsy)
-            + "  var jwNotices = [];"
-            + "  try {"
-            + "    var noticeResp = await formPost('xtgl/index_cxDbsy.html?doType=query', Object.assign({}, qm, { 'queryModel.showCount': '20' }));"
-            + "    var nrows = (noticeResp && (noticeResp.items || noticeResp.rows || noticeResp.data)) || [];"
-            + "    if (Array.isArray(nrows)) {"
-            + "      jwNotices = nrows.slice(0, 15).map(function(it){ return { title: String(it.xxbt||it.bt||it.title||it.nr||'').trim(), date: String(it.fbsj||it.cjsj||it.date||'').trim(), source: 'jwglxt' }; }).filter(function(x){ return x.title; });"
-            + "    }"
-            + "  } catch(e) {}"
-            + "  UnixBuctBridge.postResult(JSON.stringify({ ok: true, xnm: xnm, xqm: xqm, currentWeek: currentWeek, homeProfile: homeProfile, officialGpa: officialGpa, schedulePayload: schedulePayload, gradesPayload: gradesPayload, examsPayload: examsPayload, jwNotices: jwNotices }));"
-            + "} catch(err) { UnixBuctBridge.postError(String(err && err.message || err)); }"
-            + "})();";
+    private String buildBuctJwglxtCollectorScript(String base, boolean schedule, boolean academic) throws IOException {
+        StringBuilder js = new StringBuilder("(");
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                getContext().getAssets().open("buct-jw.js"), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) js.append(line).append((char) 10);
+        }
+        return js.append(")(").append(JSONObject.quote(base)).append(",").append(schedule)
+            .append(",").append(academic).append(");").toString();
     }
 
     private String buildBuctMeolCollectorScript(String meolBaseHint) {

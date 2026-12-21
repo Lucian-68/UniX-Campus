@@ -24,6 +24,7 @@ import { RollingNumber } from '../components/RollingNumber';
 import {
   BUCT_SECTIONS,
   daysUntilDate,
+  orderBuctExams,
   type BuctExamItem,
   type BuctHomeworkItem,
   type BuctNoticeItem,
@@ -40,9 +41,10 @@ import {
   setBuctNetworkMode,
   subscribeBuctSnapshot,
   syncAllBuctData,
+  syncBuctHomeworkInBackground,
   type BuctCampusSnapshot,
 } from '../services/buctPortal';
-import { useAuraStore } from '../state/useAuraStore';
+import { semesterWeekForDate, useAuraStore } from '../state/useAuraStore';
 import { getLastNavDirection } from '../utils/navDirection';
 import { triggerSensory } from '../utils/sensory';
 
@@ -73,20 +75,24 @@ export function BuctCampusPage() {
     );
   }, [gradeQuery, snapshot.grades]);
 
-  const upcomingExams = useMemo(
-    () =>
-      snapshot.exams
-        .filter((e) => !e.finished)
-        .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999')),
-    [snapshot.exams],
-  );
-
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const tick = () => setNow(new Date());
+    const timer = window.setInterval(tick, 30_000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, []);
+  const exams = useMemo(() => orderBuctExams(snapshot.exams, now), [snapshot.exams, now]);
+  const upcomingExams = exams.filter(e => !e.finished);
   const nextExam = upcomingExams[0] ?? null;
-  const nextExamDays = nextExam ? daysUntilDate(nextExam.date) : null;
+  const nextExamDays = nextExam ? daysUntilDate(nextExam.date, now) : null;
   const urgentHomework = snapshot.homeworks[0] ?? null;
 
-  const handleSyncAll = async () => {
-    if (!snapshot.connected) {
+  const handleSyncAll = async (fromPortal = false) => {
+    if (!fromPortal && !snapshot.connected && !snapshot.awaitingData) {
       triggerSensory('tick');
       requestOpenBuctLogin();
       return;
@@ -97,18 +103,20 @@ export function BuctCampusPage() {
       const res = await syncAllBuctData({
         includeSchedule: true,
         includeAcademic: true,
-        includeMeol: true,
+        includeMeol: false,
+        ...(fromPortal ? {
+          owner: auth.status === 'authenticated' ? String(auth.user?.id) : 'guest-local',
+          officialLogin: true, autoSchedule: snapshot.autoSchedule ?? true,
+        } : {}),
         networkMode: snapshot.networkMode,
         fallbackName: auth.user?.displayName || '',
       });
       if (res.courses.length > 0) {
-        actions.importCourses(res.courses, 'replace');
-        if (res.semesterStart) {
-          actions.updateSemesterStart(res.semesterStart);
-        }
+        actions.applyBuctSchedule(res.courses, res.semesterStart);
       }
       if (res.snapshot.connected && !res.snapshot.demoMode) {
         actions.clearStarterDemoSeeds();
+        if (!res.needsInteractiveLogin && res.courses.length) syncBuctHomeworkInBackground();
       }
       if (res.needsInteractiveLogin) {
         actions.triggerToast(
@@ -117,10 +125,12 @@ export function BuctCampusPage() {
             : '北化会话需要重新认证，点右上角胶囊登录',
           'amber',
         );
+      } else if (res.warnings.length) {
+        actions.triggerToast((res.courses.length ? '课表已更新 · ' : '') + res.warnings[0], 'amber');
       } else {
         triggerSensory('confirm');
         actions.triggerToast(
-          `北化同步完成 · ${res.courses.length || res.snapshot.syncedCourseCount} 门课 · ${res.snapshot.homeworks.length} 项待交作业`,
+          '教务已更新 · ' + res.courses.length + ' 条排课 · 作业后台刷新中',
           'emerald',
         );
       }
@@ -131,6 +141,17 @@ export function BuctCampusPage() {
       );
     } finally {
       setSyncingAll(false);
+    }
+  };
+
+  const openJw = async () => {
+    try {
+      const res = await openOfficialBuctWebView(
+        snapshot.networkMode === 'webvpn' ? BUCT_WEBVPN_URL : BUCT_JWGLXT_URL,
+        '北化教务管理系统', snapshot.networkMode);
+      if (res.authenticated) await handleSyncAll(true);
+    } catch {
+      actions.triggerToast('无法打开教务系统，请检查当前网络', 'amber');
     }
   };
 
@@ -211,20 +232,31 @@ export function BuctCampusPage() {
   };
 
   const handleAddExamToTimeline = (exam: BuctExamItem) => {
-    const parsedDate = new Date(`${exam.date}T00:00:00`);
-    const weekday = Number.isNaN(parsedDate.getTime())
-      ? 4
-      : parsedDate.getDay() === 0
-        ? 7
-        : parsedDate.getDay();
+    if (!exam.date || !exam.startTime || !exam.endTime) {
+      actions.triggerToast('考试日期或时间待定，请先核对教务安排', 'amber');
+      return;
+    }
+    const parsedDate = new Date(exam.date + 'T00:00:00');
+    const week = semesterWeekForDate(workspace.semesterStart, parsedDate);
+    if (!Number.isInteger(week) || !week || week < 1 || week > 20) {
+      actions.triggerToast('考试超出课表的 20 周范围，请核对开学日期', 'amber');
+      return;
+    }
+    const weekday = parsedDate.getDay() || 7;
+    const id = ['buct-exam', exam.name, exam.date, exam.startTime].join('|');
+    if (workspace.courses.some(course => course.id === id)) {
+      actions.triggerToast('这场考试已在课表中', 'cyan');
+      return;
+    }
     actions.addCourse({
+      id,
       title: `【${exam.type || '考试'}】${exam.name}`,
       teacher: exam.seatNo ? `座位号 ${exam.seatNo}` : '北化教务考务',
       room: exam.location || '考场待定',
       weekday,
-      start: exam.startTime || '08:00',
-      end: exam.endTime || '10:00',
-      weeks: '1-20 周',
+      start: exam.startTime,
+      end: exam.endTime,
+      weeks: String(week) + ' 周',
       tone: 'soft',
       courseCode: 'EXAM',
     });
@@ -261,7 +293,7 @@ export function BuctCampusPage() {
     cleanProfileName ||
     (snapshot.connected
       ? auth.user?.displayName || (cleanStudentNo ? `北化 ${cleanStudentNo}` : '北化同学')
-      : '北化同学（未绑定）');
+      : snapshot.awaitingData ? '北化教务' : '北化同学（未绑定）');
   const heroStudentNo =
     cleanStudentNo || (snapshot.connected ? '统一认证已连' : '点击登录绑定');
 
@@ -313,8 +345,8 @@ export function BuctCampusPage() {
             {snapshot.connected
               ? snapshot.demoMode
                 ? '预览已连 · 双平台'
-                : '双平台会话在线'
-              : '点击登录绑定'}
+                : '教务已连接'
+              : snapshot.awaitingData ? '查看登录状态' : '点击登录绑定'}
           </button>
         </div>
 
@@ -333,7 +365,7 @@ export function BuctCampusPage() {
               {heroStudentNo}
             </span>
           </div>
-          {snapshot.connected && (
+          {(snapshot.connected || snapshot.awaitingData) && (
             <button
               type="button"
               onClick={() => void handleLogoutBuct()}
@@ -389,10 +421,10 @@ export function BuctCampusPage() {
           >
             <RefreshCw className={`h-3.5 w-3.5 ${syncingAll ? 'animate-spin' : ''}`} />
             {syncingAll
-              ? '同步双平台中...'
+              ? '读取教务中...'
               : snapshot.connected
                 ? '一键同步课表与作业'
-                : '登录北化同步课表'}
+                : snapshot.awaitingData ? '重试同步课表' : '登录北化同步课表'}
           </button>
 
           <button
@@ -413,6 +445,19 @@ export function BuctCampusPage() {
         </div>
       </div>
 
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="text-on-surface-variant">{snapshot.scheduleMessage || (snapshot.connected ? snapshot.semesterName : snapshot.awaitingData ? '正在尝试沿用上次登录' : '登录一次，有效期内自动同步')}</span>
+        <button type="button" disabled={syncingAll} onClick={() => void openJw()}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-cyan-aurora/40 px-3 py-2 text-cyan-aurora">
+          北化教务管理系统 <ExternalLink className="h-3 w-3" />
+        </button>
+      </div>
+
+      {(snapshot.scheduleMessage || snapshot.awaitingData) && (
+        <p className="text-[11px] leading-relaxed text-on-surface-variant">
+          若课表未更新，点「北化教务管理系统」，打开「信息查询 → 个人课表查询」，看到课表后点「完成并同步」。无需先解绑。
+        </p>
+      )}
       {/* 2. 2x2 Kinetic Telemetry Bento Grid */}
       <div data-testid="buct-telemetry-bento" className="grid grid-cols-2 gap-2.5">
         {/* Card 1: GPA */}
@@ -524,7 +569,7 @@ export function BuctCampusPage() {
               )}
             </div>
             <p className="mt-1 line-clamp-2 text-[11px] font-medium leading-snug text-on-surface">
-              {nextExam ? `${nextExam.name} · ${nextExam.type || '考试'}` : '近期暂无未考安排'}
+              {nextExam ? `${nextExam.name} · ${nextExam.type || '考试'}` : snapshot.examMessage ? '请核对教务考试信息' : '近期暂无未考安排'}
             </p>
           </div>
 
@@ -539,7 +584,7 @@ export function BuctCampusPage() {
             {nextExam ? (
               <>
                 <span className="truncate font-mono text-cyan-aurora tabular-nums">
-                  {nextExam.date.slice(5)} · {nextExam.startTime || '待定'}
+                  {nextExam.date.slice(5) || '日期待定'} · {nextExam.startTime || '待定'}{nextExam.endTime && '–' + nextExam.endTime}
                   {nextExam.seatNo ? ` · ${nextExam.seatNo}座` : ''}
                 </span>
                 <span className="truncate">{nextExam.location}</span>
@@ -749,8 +794,14 @@ export function BuctCampusPage() {
       {/* Tab 3: Exams + BUCT 13-Section Bell Table + Official Quick Portals */}
       {activeTab === 'campus' && (
         <div data-testid="buct-campus-panel" className="space-y-3">
-          {snapshot.exams.map((exam) => {
-            const leftDays = daysUntilDate(exam.date);
+          {snapshot.examMessage && <p role="status" className="text-xs text-amber-gold">{snapshot.examMessage}</p>}
+          {!exams.length && !snapshot.examMessage && (
+            <p className="text-xs text-on-surface-variant">
+              {snapshot.connected ? '还没有考试安排，可同步或在教务系统的「考试信息查询」中核对。' : '登录北化教务后查看考试安排。'}
+            </p>
+          )}
+          {exams.map((exam) => {
+            const leftDays = daysUntilDate(exam.date, now);
             return (
               <article
                 key={exam.id}
@@ -768,8 +819,11 @@ export function BuctCampusPage() {
                     </div>
                     <p className="mt-1 flex items-center gap-1 font-mono text-[11px] text-cyan-aurora tabular-nums">
                       <Clock className="h-3 w-3 shrink-0" />
-                      {exam.date} · {exam.startTime}–{exam.endTime}
+                      {exam.date || '日期待定'} · {exam.startTime || '时间待定'}{exam.endTime && '–' + exam.endTime}
                     </p>
+                    {exam.originalTime && (
+                      <p className="mt-1 break-words text-[11px] text-amber-gold">教务原文 · {exam.originalTime}</p>
+                    )}
                     <p className="mt-1 flex items-center gap-1 text-[11px] text-on-surface-variant">
                       <MapPin className="h-3 w-3 shrink-0 text-primary" />
                       <span className="truncate">
@@ -788,7 +842,7 @@ export function BuctCampusPage() {
                             : `${leftDays} 天后`
                           : '待考'}
                     </span>
-                    {!exam.finished && (
+                    {!exam.finished && exam.date && exam.startTime && exam.endTime && (
                       <button
                         type="button"
                         onClick={() => handleAddExamToTimeline(exam)}
@@ -838,7 +892,7 @@ export function BuctCampusPage() {
                 key={entry.label}
                 type="button"
                 onClick={() =>
-                  void openOfficialBuctWebView(entry.url, `北京化工大学 · ${entry.label}`, entry.mode)
+                  entry.url === BUCT_JWGLXT_URL ? void openJw() : void openOfficialBuctWebView(entry.url, `北京化工大学 · ${entry.label}`, entry.mode)
                 }
                 className="kinetic-glass flex items-center justify-center gap-1 rounded-2xl border border-white/15 py-2.5 text-[11px] font-medium text-on-surface hover:border-cyan-aurora/45 hover:text-cyan-aurora"
               >

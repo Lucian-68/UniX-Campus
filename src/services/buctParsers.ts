@@ -71,6 +71,7 @@ export interface BuctExamItem {
   location: string;
   seatNo: string;
   finished: boolean;
+  originalTime?: string;
 }
 
 export interface BuctHomeworkItem {
@@ -272,6 +273,17 @@ export function inferBuctSemesterStart(
   return anchorMonday ? formatIsoDate(anchorMonday) : '';
 }
 
+/** Prefer non-empty lists when the server supplies multiple containers. */
+export function buctRows(payload: unknown, schedule = false): unknown[] | undefined {
+  if (Array.isArray(payload)) return payload;
+  if (!payload || typeof payload !== 'object') return undefined;
+  const o = payload as Record<string, unknown>;
+  const nested = o.data && typeof o.data === 'object' ? o.data as Record<string, unknown> : {};
+  const lists = [schedule && o.kbList, o.items, o.rows, o.data, schedule && nested.kbList,
+    nested.items, nested.rows].filter(Array.isArray);
+  return lists.find(list => list.length) ?? lists[0];
+}
+
 export function parseBuctSchedulePayload(
   payload: unknown,
   xnm = '',
@@ -288,7 +300,8 @@ export function parseBuctSchedulePayload(
   semesterStart: string;
 } {
   const rec = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
-  const xsxx = (rec.xsxx && typeof rec.xsxx === 'object' ? rec.xsxx : {}) as Record<string, unknown>;
+  const data = (rec.data && typeof rec.data === 'object' ? rec.data : {}) as Record<string, unknown>;
+  const xsxx = (rec.xsxx && typeof rec.xsxx === 'object' ? rec.xsxx : data.xsxx || {}) as Record<string, unknown>;
   const home = (homeProfile && typeof homeProfile === 'object' ? homeProfile : {}) as Record<
     string,
     unknown
@@ -308,12 +321,8 @@ export function parseBuctSchedulePayload(
   const className = pickStr(xsxx, 'BJMC', 'bjmc', 'className');
   const gradeYear = pickStr(xsxx, 'NJDM_ID', 'njdm_id', 'grade');
 
-  const primaryList =
-    (Array.isArray(rec.kbList) && rec.kbList) ||
-    (Array.isArray(rec.items) && rec.items) ||
-    (Array.isArray(rec.data) && rec.data) ||
-    [];
-  const extraSjkList = Array.isArray(rec.sjkList) ? rec.sjkList : [];
+  const primaryList = buctRows(payload, true) ?? [];
+  const extraSjkList = Array.isArray(rec.sjkList) ? rec.sjkList : Array.isArray(data.sjkList) ? data.sjkList : [];
   const rawList = [...primaryList, ...extraSjkList];
 
   const courses: BuctNormalizedCourse[] = [];
@@ -324,15 +333,15 @@ export function parseBuctSchedulePayload(
   for (const row of rawList) {
     if (!row || typeof row !== 'object') continue;
     const item = row as Record<string, unknown>;
-    const title = pickStr(item, 'kcmc', 'courseName', 'title', '课程名称');
+    const title = pickStr(item, 'kcmc', 'KCMC', 'courseName', 'title', '课程名称');
     if (!title) continue;
-    const weekdayRaw = pickStr(item, 'xqj', 'xqjmc', 'weekday', 'weekDay', 'dayOfWeek');
+    const weekdayRaw = pickStr(item, 'xqj', 'XQJ', 'xqjmc', 'weekday', 'weekDay', 'dayOfWeek');
     const weekday = parseZhengfangWeekday(weekdayRaw);
     const periodRaw =
-      pickStr(item, 'jcs', 'jc', 'jcor', 'period', 'classTime') ||
+      pickStr(item, 'jcs', 'JCS', 'jc', 'jcor', 'period', 'classTime') ||
       (Array.isArray(item.sessions) ? item.sessions : '');
     const period = parseZhengfangPeriod(periodRaw);
-    if (!weekday || !period) continue;
+    if (!weekday || !period || period.endUnit > BUCT_SECTIONS.length) continue;
     const time = resolveBuctSectionTime(period.startUnit, period.endUnit);
     if (!time) continue;
 
@@ -348,7 +357,7 @@ export function parseBuctSchedulePayload(
 
     const teacher = pickStr(item, 'xm', 'jsxm', 'teacher', '教师');
     const weeks = normalizeZhengfangWeeks(
-      pickStr(item, 'zcd', 'weeks', 'list_weeks', '周次') || '1-16周',
+      pickStr(item, 'zcd', 'ZCD', 'weeks', 'list_weeks', '周次') || '1-16周',
     );
     const rawCode = pickStr(item, 'kch', 'courseCode', 'kch_id');
     const courseCode = rawCode && !isInternalHexId(rawCode) ? rawCode : undefined;
@@ -433,11 +442,7 @@ export function parseBuctGradesPayload(
   totalCredits: number;
 } {
   const rec = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
-  const rawList =
-    (Array.isArray(rec.items) && rec.items) ||
-    (Array.isArray(rec.rows) && rec.rows) ||
-    (Array.isArray(rec.data) && rec.data) ||
-    (Array.isArray(payload) ? payload : []);
+  const rawList = buctRows(payload) ?? [];
 
   const grades: BuctGradeItem[] = [];
   for (let i = 0; i < rawList.length; i += 1) {
@@ -520,40 +525,64 @@ export function parseBuctGradesPayload(
   };
 }
 
+function readExamTime(item: Record<string, unknown>) {
+  const value = (...keys: string[]) => pickStr(item, ...keys).normalize('NFKC')
+    .replace(/<[^>]+>|&nbsp;/gi, ' ').replace(/\s*:\s*/g, ':').trim();
+  const raw = value('kssj','KSSJ','examTime','考试时间','kssjms','kssjsm');
+  const day = value('ksrq','KSRQ','examDate','考试日期','rq');
+  const from = value('kskssj','KSKSSJ','kssj1','startTime','开始时间');
+  const until = value('ksjssj','KSJSSJ','jssj','JSSJ','kssj2','endTime','结束时间');
+  const m = [day, raw, from, until].join(' ').match(/(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})(?!\d)/);
+  let date = '';
+  if (m) {
+    const normalized = m.slice(1).map(n => n.padStart(2,'0')).join('-');
+    if (formatIsoDate(new Date(+m[1], +m[2] - 1, +m[3])) === normalized) date = normalized;
+  }
+  // Match a complete clock including optional seconds. Never read mm:ss as hh:mm.
+  const clocks = (text: string) => Array.from(
+    text.matchAll(/(?:^|[^\d:])((?:[01]?\d|2[0-3]):[0-5]\d)(?::[0-5]\d)?(?![\d:])/g),
+    hit => hit[1].padStart(5, '0'),
+  );
+  const range = clocks(raw);
+  const startTime = clocks(from)[0] || range[0] || '';
+  const endTime = clocks(until)[0] || range[1] || '';
+  const end = startTime && endTime > startTime ? endTime : '';
+  const originalTime = !date || !end ? [day, raw, from, until].filter(Boolean).join(' ').slice(0, 100) : '';
+  return { date, startTime, endTime: end, originalTime };
+}
+
+export function orderBuctExams(exams: BuctExamItem[], now = new Date()): BuctExamItem[] {
+  const today = formatIsoDate(now);
+  const clock = String(now.getHours()).padStart(2,'0') + ':' + String(now.getMinutes()).padStart(2,'0');
+  const key = (e: BuctExamItem) => (e.date || '9999-12-31') + ' ' + (e.startTime || '99:99');
+  return exams.map(e => ({
+    ...e,
+    finished: !!e.date && (e.date < today || (e.date === today && !!e.endTime && e.endTime <= clock)),
+  })).sort((a,b) => key(a).localeCompare(key(b)));
+}
+
 export function parseBuctExamsPayload(
   payload: unknown,
   now: Date = new Date(),
 ): BuctExamItem[] {
-  const rec = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
-  const rawList =
-    (Array.isArray(rec.items) && rec.items) ||
-    (Array.isArray(rec.rows) && rec.rows) ||
-    (Array.isArray(payload) ? payload : []);
-
-  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const rawList = buctRows(payload) ?? [];
   const exams: BuctExamItem[] = [];
 
   for (let i = 0; i < rawList.length; i += 1) {
     const row = rawList[i];
     if (!row || typeof row !== 'object') continue;
     const item = row as Record<string, unknown>;
-    const name = pickStr(item, 'kcmc', 'courseName', '课程名称');
+    const name = pickStr(item, 'kcmc', 'KCMC', 'courseName', '课程名称');
     if (!name) continue;
-    const rawTime = pickStr(item, 'kssj', 'examTime', '考试时间');
-    const dateMatch = rawTime.match(/(\d{4}[-/.]\d{1,2}[-/.]\d{1,2})/);
-    const date = dateMatch ? dateMatch[1].replace(/[/.]/g, '-') : '';
-    const clockMatch = rawTime.match(/(\d{1,2}:\d{2})\s*[-~至]\s*(\d{1,2}:\d{2})/);
-    const startTime = clockMatch ? clockMatch[1].padStart(5, '0') : '';
-    const endTime = clockMatch ? clockMatch[2].padStart(5, '0') : '';
-    const campus = pickStr(item, 'cdxqmc', 'xqmc');
-    const place = pickStr(item, 'cdmc', 'location', '考试地点');
+    const { date, startTime, endTime, originalTime } = readExamTime(item);
+    const campus = pickStr(item, 'cdxqmc', 'xqmc', 'CDXQMC');
+    const place = pickStr(item, 'cdmc', 'CDMC', 'ksdd', 'location', '考试地点');
     const location =
       campus && place && !place.includes(campus)
         ? `${campus} ${place}`
         : place || campus || '考场待教务公布';
-    const seatNo = pickStr(item, 'zwh', 'seatNo', '座位号');
-    const type = pickStr(item, 'ksmc', 'examType') || '期末';
-    const finished = Boolean(date && date < todayStr);
+    const seatNo = pickStr(item, 'zwh', 'ZWH', 'seatNo', '座位号');
+    const type = pickStr(item, 'ksmc', 'KSMC', 'examType') || '考试';
 
     exams.push({
       id: `buct-exam-${i + 1}-${date || i}`,
@@ -564,11 +593,12 @@ export function parseBuctExamsPayload(
       endTime,
       location,
       seatNo,
-      finished,
+      ...(originalTime ? {originalTime} : {}),
+      finished: false,
     });
   }
 
-  return exams.sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+  return orderBuctExams(exams, now);
 }
 
 /**
@@ -718,4 +748,23 @@ export function daysUntilDate(dateStr: string, now: Date = new Date()): number |
   if (Number.isNaN(target.getTime())) return null;
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   return Math.round((target.getTime() - today.getTime()) / 86400000);
+}
+
+type StoredCourse = BuctNormalizedCourse & { id: string; tone: 'ink' | 'soft' };
+
+/** Refresh only records managed by the BUCT importer. Preserve local courses and one-off exams. */
+export function mergeBuctCourses(previous: StoredCourse[], courses: BuctNormalizedCourse[], replace = false): StoredCourse[] {
+  if (!courses.length) return previous;
+  const kept = replace ? [] : previous.filter(c =>
+    !c.id.startsWith('buct-jw-') && !/^aura-course-(math|econ|cs|stat)$/.test(c.id));
+  const key = (c: BuctNormalizedCourse) => [c.title, c.weekday, c.start, c.end, c.weeks, c.room].join('|');
+  const seen = new Set(kept.map(key));
+  const next = [...kept];
+  for (const c of courses) {
+    const id = key(c);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    next.push({ ...c, id: 'buct-jw-' + id, tone: next.length % 2 ? 'soft' : 'ink' });
+  }
+  return next;
 }

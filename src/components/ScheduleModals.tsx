@@ -31,7 +31,7 @@ import {
   type AiEngineConfig,
 } from '../services/aiProvider';
 import { IS_BUCT_EDITION } from '../config/schoolEdition';
-import { requestOpenBuctLogin } from '../services/buctPortal';
+import { loadBuctSnapshot, requestOpenBuctLogin, syncAllBuctData } from '../services/buctPortal';
 import { requestOpenNwpuLogin } from '../services/nwpuPortal';
 import {
   buildNotificationSchedule,
@@ -326,13 +326,13 @@ export function AddCourseModal({
               className="space-y-1.5 rounded-xl border border-primary/40 bg-primary/15 px-3 py-2 text-xs text-primary"
             >
               <p>{error}</p>
-              <button
+              {/Gemini|AI|视觉|截图/.test(error) && <button
                 type="button"
                 onClick={() => requestOpenAiSettings()}
                 className="font-mono text-[10.5px] text-cyan-aurora underline"
               >
                 配置 Gemini / 通义 Qwen-VL / 智谱视觉 API ›
-              </button>
+              </button>}
             </div>
           )}
 
@@ -672,6 +672,7 @@ export function SemesterSettingsModal({
 export interface ImportScheduleModalProps {
   readonly open: boolean;
   readonly onClose: () => void;
+  readonly onBuctImport: (courses: ImportedCourse[], start: string, replace: boolean) => void;
   readonly onImportCourses: (courses: ImportedCourse[], mode: 'merge' | 'replace') => number;
 }
 
@@ -679,6 +680,7 @@ export function ImportScheduleModal({
   open,
   onClose,
   onImportCourses,
+  onBuctImport,
 }: Readonly<ImportScheduleModalProps>) {
   const dialogRef = useNativeDialog(open, onClose);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -686,6 +688,7 @@ export function ImportScheduleModal({
   const abortRef = useRef<AbortController | null>(null);
 
   const [importing, setImporting] = useState(false);
+  const [buctStart, setBuctStart] = useState<string | null>(null);
   const [preview, setPreview] = useState<ImportedCourse[] | null>(null);
   const [warnings, setWarnings] = useState('');
   const [error, setError] = useState('');
@@ -701,6 +704,7 @@ export function ImportScheduleModal({
       abortRef.current?.abort();
     } else {
       setImporting(false);
+      setBuctStart(null);
       setPreview(null);
       setWarnings('');
       setError('');
@@ -710,7 +714,41 @@ export function ImportScheduleModal({
     }
   }, [open]);
 
+  const handleBuctImport = async () => {
+    const snapshot = loadBuctSnapshot();
+    if (!snapshot.connected && !snapshot.awaitingData) {
+      onClose();
+      requestOpenBuctLogin();
+      return;
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setImporting(true);
+    setBuctStart(null);
+    setPreview(null);
+    setWarnings('');
+    setError('');
+    try {
+      const result = await syncAllBuctData({ includeAcademic: false, includeMeol: false });
+      if (controller.signal.aborted) return;
+      if (result.needsInteractiveLogin) {
+        setError("教务会话已过期，请在北化页重新登录。已有课表保留。");
+      } else if (result.courses.length) {
+        setBuctStart(result.semesterStart);
+        setPreview(result.courses);
+        setWarnings(result.warnings.join('；'));
+      } else {
+        setError(result.warnings[0] || '未读取到课表，请在正方教务确认当前学期');
+      }
+    } catch {
+      if (!controller.signal.aborted) setError('读取课表失败，请检查网络或重新登录教务');
+    } finally {
+      if (!controller.signal.aborted) setImporting(false);
+    }
+  };
+
   const handleParsePastedText = () => {
+    setBuctStart(null);
     setPreview(null);
     setWarnings('');
     setError('');
@@ -725,6 +763,7 @@ export function ImportScheduleModal({
 
   const handleFileImport = async (file: File) => {
     setImporting(true);
+    setBuctStart(null);
     setPreview(null);
     setWarnings('');
     setError('');
@@ -748,6 +787,7 @@ export function ImportScheduleModal({
     const controller = new AbortController();
     abortRef.current = controller;
     setImporting(true);
+    setBuctStart(null);
     setPreview(null);
     setWarnings('');
     setError('');
@@ -782,7 +822,8 @@ export function ImportScheduleModal({
 
   const handleConfirmImport = () => {
     if (!preview || !preview.length) return;
-    onImportCourses(preview, mode);
+    if (buctStart !== null) onBuctImport(preview, buctStart, mode === 'replace');
+    else onImportCourses(preview, mode);
     onClose();
   };
 
@@ -823,10 +864,7 @@ export function ImportScheduleModal({
               type="button"
               data-testid="import-buct-auto-btn"
               disabled={importing}
-              onClick={() => {
-                onClose();
-                requestOpenBuctLogin();
-              }}
+              onClick={handleBuctImport}
               className="flex w-full items-center justify-between gap-2 rounded-2xl border border-cyan-aurora/45 bg-gradient-to-r from-cyan-aurora/20 via-cyan-aurora/10 to-emerald-aurora/10 px-3 py-2.5 text-left transition-colors hover:border-cyan-aurora/70 disabled:opacity-50"
             >
               <span className="flex min-w-0 items-center gap-2">
@@ -1011,13 +1049,13 @@ export function ImportScheduleModal({
               className="space-y-1.5 rounded-xl border border-primary/40 bg-primary/15 px-3 py-2 text-xs text-primary"
             >
               <p>{error}</p>
-              <button
+              {/Gemini|AI|视觉|截图/.test(error) && <button
                 type="button"
                 onClick={() => requestOpenAiSettings()}
                 className="font-mono text-[10.5px] text-cyan-aurora underline"
               >
                 配置 Gemini / 通义 Qwen-VL / 智谱视觉 API ›
-              </button>
+              </button>}
             </div>
           )}
 
