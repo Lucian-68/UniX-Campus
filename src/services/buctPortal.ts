@@ -1,5 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import {
+  buctRows,
   parseBuctExamsPayload,
   parseBuctGradesPayload,
   parseBuctMeolBundle,
@@ -40,7 +41,6 @@ interface BuctPortalPluginInterface {
     closed: boolean;
     authenticated: boolean;
     jwReady?: boolean;
-    meolHandoffDone?: boolean;
     lastUrl: string;
     networkMode: BuctNetworkMode;
   }>;
@@ -48,14 +48,14 @@ interface BuctPortalPluginInterface {
     url: string;
     title?: string;
     networkMode?: BuctNetworkMode;
-    clearBeforeOpen?: boolean;
+    loginFlow?: boolean;
   }): Promise<{
     closed: boolean;
     authenticated?: boolean;
     lastUrl: string;
     networkMode?: BuctNetworkMode;
   }>;
-  syncJwglxtBundle(opts?: { networkMode?: BuctNetworkMode }): Promise<{
+  syncJwglxtBundle(opts?: { networkMode?: BuctNetworkMode; includeSchedule: boolean; includeAcademic: boolean }): Promise<{
     ok?: boolean;
     needsInteractiveLogin?: boolean;
     message?: string;
@@ -65,6 +65,7 @@ interface BuctPortalPluginInterface {
     homeProfile?: Record<string, unknown>;
     officialGpa?: number | null;
     schedulePayload?: unknown;
+    scheduleError?: string;
     gradesPayload?: unknown;
     examsPayload?: unknown;
     jwNotices?: unknown[];
@@ -92,6 +93,12 @@ export interface BuctCampusSnapshot {
   semesterName: string;
   semesterStart: string;
   syncedCourseCount: number;
+  autoSchedule?: boolean;
+  autoAcademic?: boolean;
+  awaitingData?: boolean;
+  owner?: string;
+  scheduleMessage?: string;
+  examMessage?: string;
   profile: BuctStudentProfile;
   officialGpa: number | null;
   weightedAverage: number | null;
@@ -370,6 +377,16 @@ export function loadBuctSnapshot(): BuctCampusSnapshot {
       notices: Array.isArray(parsed.notices) ? parsed.notices : base.notices,
     };
     if (isBuctNativeAndroid()) {
+      // 0.1.1 sometimes saved the student identity but aborted before setting
+      // connected. Allow a silent recovery without claiming the login is valid.
+      if (!merged.connected && !merged.demoMode && merged.profile.studentNo &&
+          merged.awaitingData === undefined && !merged.owner) {
+        merged.awaitingData = true;
+        merged.owner = 'guest-local';
+        merged.autoSchedule = true;
+      }
+      // Older builds only wrote examMessage after requesting academic data.
+      merged.autoAcademic ??= !!merged.examMessage || merged.exams.length > 0 || merged.grades.length > 0;
       if (merged.profile.name.includes('未绑定')) merged.profile.name = '';
       if (merged.profile.studentNo.includes('请登录')) merged.profile.studentNo = '';
       if (/^2026-(?:10|11|12)-/.test(merged.semesterStart)) {
@@ -394,8 +411,27 @@ export function saveBuctSnapshot(next: BuctCampusSnapshot): BuctCampusSnapshot {
   return next;
 }
 
+// Discard late results after logout, account changes or a change of network.
+let sessionGeneration = 0;
+let syncSerial = 0;
+let lastAttempt = 0;
+let loginInProgress = false;
+
+export function canAutoSyncBuct(owner: string, startup: boolean): boolean {
+  const state = loadBuctSnapshot();
+  return !loginInProgress && (state.connected || !!state.awaitingData) && !state.demoMode && state.autoSchedule === true &&
+    state.owner === owner && ((startup && lastAttempt === 0) || Date.now() - lastAttempt >= 5 * 60_000);
+}
+
+function beginLogin() {
+  sessionGeneration++;
+  loginInProgress = true;
+
+}
+
 export function setBuctNetworkMode(mode: BuctNetworkMode): BuctCampusSnapshot {
   const cur = loadBuctSnapshot();
+  if (cur.networkMode !== mode) sessionGeneration++;
   return saveBuctSnapshot({ ...cur, networkMode: mode });
 }
 
@@ -428,37 +464,36 @@ export async function loginBuctWithCredentials(params: {
     return { authenticated: true, networkMode: params.networkMode };
   }
 
-  const fresh = createNativeEmptyBuctSnapshot();
-  saveBuctSnapshot({
-    ...fresh,
-    networkMode: params.networkMode,
-    profile: { ...fresh.profile, studentNo: cleanUser },
-  });
-
-  const res = await BuctPortalNative.loginWithCredentials({
-    username: cleanUser,
-    password: params.password,
-    networkMode: params.networkMode,
-  });
-  return { authenticated: Boolean(res.authenticated), networkMode: params.networkMode };
+  beginLogin();
+  try {
+    const res = await BuctPortalNative.loginWithCredentials({ ...params, username: cleanUser });
+    if (!res.authenticated) throw new Error('未完成教务认证，请进入教务首页后点「完成并同步」');
+    if (loadBuctSnapshot().profile.studentNo !== cleanUser) {
+      const fresh = createNativeEmptyBuctSnapshot();
+      fresh.profile.studentNo = cleanUser;
+      saveBuctSnapshot({ ...fresh, networkMode: params.networkMode });
+    }
+    return { authenticated: true, networkMode: params.networkMode };
+  } finally {
+    loginInProgress = false;
+  }
 }
 
 export async function openOfficialBuctWebView(
   url = BUCT_CAS_LOGIN_URL,
   title = '北京化工大学 · 统一身份认证',
   networkMode: BuctNetworkMode = 'direct',
-  clearBeforeOpen = false,
-): Promise<{ closed: boolean; lastUrl: string }> {
+  loginFlow = false,
+): Promise<{ closed: boolean; lastUrl: string; authenticated?: boolean }> {
   if (isBuctNativeAndroid()) {
-    if (clearBeforeOpen) {
-      saveBuctSnapshot({ ...createNativeEmptyBuctSnapshot(), networkMode });
+    if (loginFlow) beginLogin();
+    try {
+      const res = await BuctPortalNative.openPortalWebView({ url, title, networkMode, loginFlow });
+      if (loginFlow && !res.authenticated) throw new Error('未完成登录，请在网页中进入教务系统后再同步');
+      return res;
+    } finally {
+      if (loginFlow) loginInProgress = false;
     }
-    return BuctPortalNative.openPortalWebView({
-      url,
-      title,
-      networkMode,
-      clearBeforeOpen,
-    });
   }
   if (typeof window !== 'undefined') {
     window.open(url, '_blank', 'noopener,noreferrer');
@@ -467,6 +502,7 @@ export async function openOfficialBuctWebView(
 }
 
 export async function logoutBuctPortal(): Promise<void> {
+  sessionGeneration++;
   if (isBuctNativeAndroid()) {
     await BuctPortalNative.logout().catch(() => undefined);
   }
@@ -487,6 +523,9 @@ export async function syncAllBuctData(options: {
   includeMeol?: boolean;
   networkMode?: BuctNetworkMode;
   fallbackName?: string;
+  owner?: string;
+  autoSchedule?: boolean;
+  officialLogin?: boolean;
 } = {}): Promise<BuctFullSyncResult> {
   const cur = loadBuctSnapshot();
   const {
@@ -497,6 +536,14 @@ export async function syncAllBuctData(options: {
     fallbackName = '',
   } = options;
   const warnings: string[] = [];
+  const generation = sessionGeneration;
+  const serial = includeSchedule || includeAcademic ? ++syncSerial : null;
+  if (includeSchedule) lastAttempt = Date.now();
+  function checkSession() {
+    if (generation !== sessionGeneration || (serial !== null && serial !== syncSerial)) {
+      throw new Error('本次同步已取消');
+    }
+  }
 
   if (!isBuctNativeAndroid()) {
     const courses = includeSchedule ? createWebPreviewBuctCourses() : [];
@@ -532,19 +579,38 @@ export async function syncAllBuctData(options: {
     demoMode: false,
     networkMode,
   };
+  // These options describe the user's choice after pressing Done. Keep them
+  // even if the first data request fails so that a retry does not require login.
+  if (options.owner) next.owner = options.owner;
+  if (options.autoSchedule !== undefined) Object.assign(next, {autoSchedule: options.autoSchedule, autoAcademic: includeAcademic});
+  if (options.owner && !next.connected) next.awaitingData = true;
   let courses: BuctNormalizedCourse[] = [];
   let needsInteractiveLogin = false;
+  let jwReceived = false;
   let jwNotices: unknown[] = [];
 
   // 1. Zhengfang V9 (jwglxt.buct.edu.cn/jwglxt/)
   if (includeSchedule || includeAcademic) {
     try {
-      const jw = await BuctPortalNative.syncJwglxtBundle({ networkMode });
+      const jw = await BuctPortalNative.syncJwglxtBundle({ networkMode, includeSchedule, includeAcademic });
+      checkSession();
       if (jw.needsInteractiveLogin) {
         needsInteractiveLogin = true;
+        next.connected = false;
+        next.awaitingData = false;
         warnings.push(jw.message || '正方教务需要完成统一身份认证');
       } else {
-        if (jw.schedulePayload) {
+        if (jw.ok !== true || !(jw.schedulePayload || jw.gradesPayload || jw.examsPayload)) {
+          throw new Error(jw.message || '未能读取教务数据，已保留上次结果');
+        }
+        jwReceived = true;
+        if (options.officialLogin) {
+          const id = parseBuctSchedulePayload(jw.schedulePayload, '', '', jw.homeProfile).profile.studentNo;
+          if (id && id !== cur.profile.studentNo) next = { ...createNativeEmptyBuctSnapshot(), networkMode };
+        }
+        if (options.owner) next.owner = options.owner;
+        if (options.autoSchedule !== undefined) Object.assign(next, {autoSchedule: options.autoSchedule, autoAcademic: includeAcademic});
+        if (includeSchedule && jw.schedulePayload) {
           const parsedSch = parseBuctSchedulePayload(
             jw.schedulePayload,
             jw.xnm || '',
@@ -558,16 +624,20 @@ export async function syncAllBuctData(options: {
             courses = parsedSch.courses;
             next.syncedCourseCount = parsedSch.courses.length;
           }
-          next.profile = {
+          if (parsedSch.courses.length || parsedSch.profile.studentNo) next.profile = {
             ...next.profile,
             ...parsedSch.profile,
             name: parsedSch.profile.name || next.profile.name,
             studentNo: parsedSch.profile.studentNo || next.profile.studentNo,
           };
-          if (parsedSch.semesterName) next.semesterName = parsedSch.semesterName;
-          if (parsedSch.semesterStart) next.semesterStart = parsedSch.semesterStart;
+          if (courses.length && parsedSch.semesterName) next.semesterName = parsedSch.semesterName;
+          if (courses.length && parsedSch.semesterStart) next.semesterStart = parsedSch.semesterStart;
         }
-        if (jw.gradesPayload) {
+        if (includeSchedule && !courses.length) {
+          warnings.push(jw.scheduleError ? '课表未更新（' + jw.scheduleError + '），原课表已保留' : '未读取到有效课表，原课表已保留');
+        }
+        if (includeAcademic && !jw.gradesPayload) warnings.push('成绩读取失败，已保留上次结果');
+        if (includeAcademic && jw.gradesPayload) {
           const parsedGrades = parseBuctGradesPayload(
             jw.gradesPayload,
             jw.officialGpa ?? null,
@@ -581,27 +651,41 @@ export async function syncAllBuctData(options: {
             next.officialGpa = parsedGrades.officialGpa;
           }
         }
-        if (jw.examsPayload) {
-          next.exams = parseBuctExamsPayload(jw.examsPayload);
+        if (includeAcademic) {
+          const payload = jw.examsPayload;
+          const rows = buctRows(payload);
+          const exams = parseBuctExamsPayload(payload);
+          if (Array.isArray(rows) && (!rows.length || exams.length)) {
+            next.exams = exams;
+            next.examMessage = exams.length < rows.length ? '部分考试记录格式不完整，请在教务系统核对' : '';
+          } else {
+            next.examMessage = '考试安排读取失败，已保留上次结果';
+            warnings.push(next.examMessage);
+          }
         }
         if (Array.isArray(jw.jwNotices)) {
           jwNotices = jw.jwNotices;
         }
         next.connected = true;
+        next.awaitingData = false;
       }
     } catch (err) {
+      checkSession();
       warnings.push(err instanceof Error ? `北化教务同步：${err.message}` : '北化教务同步暂未完成');
     }
   }
+
+  if (includeSchedule) next.scheduleMessage = courses.length ? '' : warnings[0];
+  if (includeAcademic && !jwReceived && warnings.length) next.examMessage = warnings[0];
 
   // 2. BUCT Online / MEOL (course.buct.edu.cn/meol/)
   if (includeMeol) {
     try {
       const meol = await BuctPortalNative.syncMeolBundle({ networkMode });
-      if (meol.serverMaintenance) {
+      if (meol.serverMaintenance || (meol.ok === false && !meol.needsInteractiveLogin)) {
         const msg =
           meol.message ||
-          '北化在线（course.buct.edu.cn）服务端当前返回 HTTP 500 维护/故障，教务数据已同步，稍后点作业卡片刷新即可';
+          '北化在线（course.buct.edu.cn）服务端当前返回 HTTP 500 维护/故障，稍后点作业卡片刷新即可';
         next.meolStatusMessage = msg;
         warnings.push(msg);
       } else if (meol.needsInteractiveLogin) {
@@ -617,7 +701,6 @@ export async function syncAllBuctData(options: {
         next.homeworks = parsedMeol.homeworks;
         next.notices = parsedMeol.notices;
         next.meolStatusMessage = '';
-        next.connected = true;
       }
     } catch (err) {
       const msg = err instanceof Error ? `北化在线同步：${err.message}` : '北化在线作业同步暂未完成';
@@ -626,14 +709,24 @@ export async function syncAllBuctData(options: {
     }
   } else if (jwNotices.length > 0) {
     const parsedOnlyJw = parseBuctMeolBundle({ jwNotices });
-    next.notices = parsedOnlyJw.notices;
+    next.notices = [...parsedOnlyJw.notices, ...next.notices.filter(n => n.source !== 'jwglxt')];
   }
 
   const nowStr = new Date().toLocaleTimeString('zh-CN', {
     hour: '2-digit',
     minute: '2-digit',
   });
-  next.lastSyncedAt = `今天 ${nowStr}`;
+  checkSession();
+  const latest = loadBuctSnapshot();
+  if (serial === null) {
+    next = { ...latest, meolStatusMessage: next.meolStatusMessage, homeworks: next.homeworks,
+      notices: [...latest.notices.filter(n => n.source === 'jwglxt'), ...next.notices.filter(n => n.source !== 'jwglxt')] };
+  } else if (!includeMeol && next.profile.studentNo === latest.profile.studentNo) {
+    next.homeworks = latest.homeworks;
+    next.meolStatusMessage = latest.meolStatusMessage;
+    next.notices = [...next.notices.filter(n => n.source === 'jwglxt'), ...latest.notices.filter(n => n.source !== 'jwglxt')];
+  }
+  if (courses.length || (serial !== null && !warnings.length)) next.lastSyncedAt = `今天 ${nowStr}`;
   next = saveBuctSnapshot(next);
 
   return {
@@ -643,6 +736,12 @@ export async function syncAllBuctData(options: {
     warnings,
     needsInteractiveLogin,
   };
+}
+
+// MEOL runs independently so it never holds up importing the schedule.
+export function syncBuctHomeworkInBackground() {
+  void syncAllBuctData({includeSchedule: false, includeAcademic: false, includeMeol: true})
+    .catch(() => undefined);
 }
 
 export async function refreshBuctMeolOnly(): Promise<{
@@ -660,52 +759,26 @@ export async function refreshBuctMeolOnly(): Promise<{
       message: `Web 预览已刷新 ${cur.homeworks.length} 项待交作业（Android 真机直连北化在线）`,
     };
   }
+  const generation = sessionGeneration;
+  const current = () => {
+    if (generation !== sessionGeneration) throw new Error('会话已变更，请重新刷新');
+    return loadBuctSnapshot();
+  };
   const meol = await BuctPortalNative.syncMeolBundle({ networkMode: cur.networkMode });
-  if (meol.serverMaintenance) {
+  current();
+  if (meol.serverMaintenance || (meol.ok === false && !meol.needsInteractiveLogin)) {
     const msg =
       meol.message ||
       '北化在线（course.buct.edu.cn）服务端当前返回 HTTP 500 维护中，请待学校系统恢复后再刷新';
-    saveBuctSnapshot({ ...cur, meolStatusMessage: msg });
+    saveBuctSnapshot({ ...current(), meolStatusMessage: msg });
     throw new Error(msg);
   }
   if (meol.needsInteractiveLogin) {
-    await BuctPortalNative.openPortalWebView({
-      url: cur.networkMode === 'webvpn' ? BUCT_WEBVPN_URL : BUCT_MEOL_SSO_URL,
-      title: '北京化工大学 · 北化在线 MEOL',
-      networkMode: cur.networkMode,
-      clearBeforeOpen: false,
-    });
-    const retry = await BuctPortalNative.syncMeolBundle({ networkMode: cur.networkMode });
-    if (retry.serverMaintenance) {
-      const msg = retry.message || '北化在线服务端当前维护中（HTTP 500），请稍后再试';
-      saveBuctSnapshot({ ...cur, meolStatusMessage: msg });
-      throw new Error(msg);
-    }
-    if (retry.needsInteractiveLogin) {
-      throw new Error('北化在线尚未完成登录，请重新登录后同步');
-    }
-    const prevJwNotices = cur.notices
-      .filter((n) => n.source === 'jwglxt')
-      .map((n) => ({ title: n.title, courseName: n.courseName, date: n.date, url: n.url }));
-    const parsed = parseBuctMeolBundle({
-      mobileTasks: retry.mobileTasks,
-      webAssignments: retry.webAssignments,
-      notices: retry.notices,
-      jwNotices: prevJwNotices,
-    });
-    saveBuctSnapshot({
-      ...cur,
-      homeworks: parsed.homeworks,
-      notices: parsed.notices,
-      meolStatusMessage: '',
-    });
-    return {
-      homeworkCount: parsed.homeworks.length,
-      noticeCount: parsed.notices.length,
-      message: `北化在线已更新：${parsed.homeworks.length} 项待交作业，${parsed.notices.length} 条通知`,
-    };
+    const msg = '北化在线会话已过期。需要作业时请点「北化在线」完成认证。';
+    saveBuctSnapshot({ ...current(), meolStatusMessage: msg });
+    throw new Error(msg);
   }
-  const prevJwNotices = cur.notices
+  const prevJwNotices = current().notices
     .filter((n) => n.source === 'jwglxt')
     .map((n) => ({ title: n.title, courseName: n.courseName, date: n.date, url: n.url }));
   const parsed = parseBuctMeolBundle({
@@ -715,7 +788,7 @@ export async function refreshBuctMeolOnly(): Promise<{
     jwNotices: prevJwNotices,
   });
   saveBuctSnapshot({
-    ...cur,
+    ...current(),
     homeworks: parsed.homeworks,
     notices: parsed.notices,
     meolStatusMessage: '',

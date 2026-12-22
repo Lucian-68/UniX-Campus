@@ -8,7 +8,8 @@ import React, {
   useState,
 } from 'react';
 import { IS_BUCT_EDITION } from '../config/schoolEdition';
-import { isBuctNativeAndroid, loadBuctSnapshot } from '../services/buctPortal';
+import { mergeBuctCourses } from '../services/buctParsers';
+import { canAutoSyncBuct, syncAllBuctData, isBuctNativeAndroid, loadBuctSnapshot } from '../services/buctPortal';
 import {
   checkNotificationPermission,
   cancelManagedNativeNotifications,
@@ -1171,6 +1172,7 @@ export interface AuraActionsContext {
   healConflict: (dayId: string, nodeId: string) => void;
   addCourse: (course: Omit<Course, 'id'> & { id?: string }) => Course;
   deleteCourse: (courseId: string) => void;
+  applyBuctSchedule: (courses: ImportedCourse[], start: string, replace?: boolean) => void;
   importCourses: (imported: ImportedCourse[], mode?: 'merge' | 'replace') => number;
   updateSemesterStart: (nextDate: string) => void;
   createFolder: (name: string) => MaterialFolder | null;
@@ -1404,7 +1406,12 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
     const splashTimer = window.setTimeout(() => setSplashVisible(false), 750);
     let active = true;
 
-    getAuthUser()
+    // Local BUCT workspaces should not wait for an unrelated cloud auth call.
+    const localBuct = IS_BUCT_EDITION && isBuctNativeAndroid();
+    const hasCloudWorkspace = localBuct && Object.keys(window.localStorage)
+      .some(k => k.startsWith('unix.local.v1:') && k !== 'unix.local.v1:' + GUEST_USER_ID);
+    const localFirst = localBuct && (!hasCloudWorkspace || window.localStorage.getItem(GUEST_ACTIVE_KEY) === '1');
+    (localFirst ? Promise.resolve(null) : getAuthUser())
       .then((account) => {
         if (!active) return;
         if (account) {
@@ -1416,10 +1423,11 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
         }
         const guestActive =
           typeof window !== 'undefined' && window.localStorage?.getItem(GUEST_ACTIVE_KEY) === '1';
-        if (guestActive) {
+        if (guestActive || localBuct) {
           setUser(loadGuestProfile());
           setAuthStatus('guest');
-          hydrateForUser(GUEST_USER_ID, createGuestStarterWorkspace(), createStarterMeta());
+          hydrateForUser(GUEST_USER_ID, localBuct ? EMPTY_WORKSPACE : createGuestStarterWorkspace(),
+            localBuct ? createEmptyMeta() : createStarterMeta());
         } else {
           setUser(null);
           setAuthStatus('anonymous');
@@ -1430,10 +1438,11 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
         if (!active) return;
         const guestActive =
           typeof window !== 'undefined' && window.localStorage?.getItem(GUEST_ACTIVE_KEY) === '1';
-        if (guestActive) {
+        if (guestActive || localBuct) {
           setUser(loadGuestProfile());
           setAuthStatus('guest');
-          hydrateForUser(GUEST_USER_ID, createGuestStarterWorkspace(), createStarterMeta());
+          hydrateForUser(GUEST_USER_ID, localBuct ? EMPTY_WORKSPACE : createGuestStarterWorkspace(),
+            localBuct ? createEmptyMeta() : createStarterMeta());
         } else {
           setUser(null);
           setAuthStatus('anonymous');
@@ -1530,7 +1539,9 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
     const guestUser = loadGuestProfile();
     setUser(guestUser);
     setAuthStatus('guest');
-    hydrateForUser(GUEST_USER_ID, createGuestStarterWorkspace(), createStarterMeta());
+    const localBuct = IS_BUCT_EDITION && isBuctNativeAndroid();
+    hydrateForUser(GUEST_USER_ID, localBuct ? EMPTY_WORKSPACE : createGuestStarterWorkspace(),
+      localBuct ? createEmptyMeta() : createStarterMeta());
     triggerToast('已进入免登本地体验空间', 'emerald');
   }, [hydrateForUser, triggerToast]);
 
@@ -1599,7 +1610,8 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
       avatarDataUrl: string;
       signature: string;
     }): Promise<AuthUser> => {
-      if (authStatus === 'guest') {
+      if (authStatus === 'guest' || (IS_BUCT_EDITION && authStatus === 'anonymous' &&
+          window.localStorage.getItem(GUEST_ACTIVE_KEY) === '1')) {
         const nextGuest: AuthUser = {
           ...(user ?? GUEST_DEFAULT_PROFILE),
           displayName: input.displayName.trim() || GUEST_DEFAULT_PROFILE.displayName,
@@ -1902,6 +1914,40 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
     },
     [triggerToast],
   );
+
+  const applyBuctSchedule = useCallback((incoming: ImportedCourse[], start: string, replace = false) => {
+    if (!incoming.length) return;
+    setCourses(prev => mergeBuctCourses(prev, incoming, replace));
+    if (parseLocalDate(start)) {
+      setSemesterStart(start);
+      const week = semesterWeekForDate(start, new Date()) ?? 1;
+      setWeekOffsetState(Math.max(0, Math.min(19, week - 1)));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!IS_BUCT_EDITION || !isBuctNativeAndroid() || !activeStorageKey || !dataHydrated) return;
+    let active = true;
+    const refresh = async (startup: boolean) => {
+      if (document.hidden || !canAutoSyncBuct(activeStorageKey, startup)) return;
+      try {
+        const result = await syncAllBuctData({ includeAcademic: startup && loadBuctSnapshot().autoAcademic === true, includeMeol: false });
+        if (!active) return;
+        if (result.courses.length) applyBuctSchedule(result.courses, result.semesterStart);
+        else if (result.warnings.length) triggerToast(result.warnings[0], 'amber');
+      } catch {
+        // A newer request or logout superseded this refresh.
+      }
+    };
+    const resume = () => void refresh(false);
+    const timer = window.setTimeout(() => void refresh(true), 300);
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [activeStorageKey, dataHydrated, applyBuctSchedule, triggerToast]);
 
   const importCourses = useCallback(
     (imported: ImportedCourse[], mode: 'merge' | 'replace' = 'merge'): number => {
@@ -2467,6 +2513,7 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
       healConflict,
       addCourse,
       deleteCourse,
+      applyBuctSchedule,
       importCourses,
       updateSemesterStart,
       createFolder,
@@ -2508,6 +2555,7 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
       dismissProposal,
       editProposal,
       healConflict,
+      applyBuctSchedule,
       importCourses,
       moveMaterialToFolder,
       parseTextIntake,

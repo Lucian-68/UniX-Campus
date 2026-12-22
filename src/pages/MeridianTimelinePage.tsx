@@ -523,6 +523,10 @@ export function MeridianTimelinePage({
       <ImportScheduleModal
         open={importOpen}
         onClose={() => setImportOpen(false)}
+        onBuctImport={(courses, start, replace) => {
+          actions.applyBuctSchedule(courses, start, replace);
+          actions.triggerToast('北化课表已更新，共 ' + courses.length + ' 条排课', 'emerald');
+        }}
         onImportCourses={(imported, mode) => actions.importCourses(imported, mode)}
       />
 

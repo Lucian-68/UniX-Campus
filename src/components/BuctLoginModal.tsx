@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
-  BUCT_CAS_LOGIN_URL,
+  BUCT_JWGLXT_URL,
   BUCT_WEBVPN_URL,
   isBuctNativeAndroid,
   loadBuctSnapshot,
@@ -23,6 +23,7 @@ import {
   openOfficialBuctWebView,
   setBuctNetworkMode,
   syncAllBuctData,
+  syncBuctHomeworkInBackground,
   type BuctNetworkMode,
 } from '../services/buctPortal';
 import { useAuraStore } from '../state/useAuraStore';
@@ -42,14 +43,14 @@ export function BuctLoginModal({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const { auth, actions } = useAuraStore();
 
-  const [studentId, setStudentId] = useState('');
+  const [studentId, setStudentId] = useState(() => isBuctNativeAndroid() ? loadBuctSnapshot().profile.studentNo : '');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [networkMode, setNetworkMode] = useState<BuctNetworkMode>(
     () => loadBuctSnapshot().networkMode,
   );
-  const [autoImportSchedule, setAutoImportSchedule] = useState(true);
-  const [autoSyncAcademic, setAutoSyncAcademic] = useState(true);
+  const [autoImportSchedule, setAutoImportSchedule] = useState(() => loadBuctSnapshot().autoSchedule ?? true);
+  const [autoSyncAcademic, setAutoSyncAcademic] = useState(() => loadBuctSnapshot().autoAcademic ?? true);
   const [autoSyncMeol, setAutoSyncMeol] = useState(true);
 
   const [busy, setBusy] = useState(false);
@@ -126,26 +127,30 @@ export function BuctLoginModal({
     triggerSensory('tick');
   };
 
-  const finishSyncAndEnter = async () => {
-    if (auth.status === 'anonymous') {
-      auth.enterGuestMode();
-    }
-
-    setStageText('正在同步正方教务课表、成绩与北化在线作业...');
+  const finishSyncAndEnter = async (officialLogin = false) => {
+    setPassword('');
+    setStageText('正在读取课表，稍候即可返回北化页…');
     const syncRes = await syncAllBuctData({
       includeSchedule: autoImportSchedule,
       includeAcademic: autoSyncAcademic,
-      includeMeol: autoSyncMeol,
+      includeMeol: false,
       networkMode,
+      owner: auth.status === 'authenticated' ? String(auth.user?.id) : 'guest-local',
+      autoSchedule: autoImportSchedule,
+      officialLogin,
       fallbackName: auth.user?.displayName || '',
     });
-
-    if (autoImportSchedule && syncRes.courses.length > 0) {
-      actions.importCourses(syncRes.courses, 'replace');
-      if (syncRes.semesterStart) {
-        actions.updateSemesterStart(syncRes.semesterStart);
-      }
+    if (auth.status === 'anonymous') auth.enterGuestMode();
+    if (!syncRes.snapshot.connected || syncRes.needsInteractiveLogin) {
+      actions.triggerToast(syncRes.warnings[0] || '教务数据尚未更新，已保留本地内容', 'amber');
+      onAuthenticated?.();
+      onClose();
+      return;
     }
+    if (autoImportSchedule && syncRes.courses.length) {
+      actions.applyBuctSchedule(syncRes.courses, syncRes.semesterStart);
+    }
+    if (autoSyncMeol && isBuctNativeAndroid()) syncBuctHomeworkInBackground();
     if (syncRes.snapshot.connected && !syncRes.snapshot.demoMode) {
       actions.clearStarterDemoSeeds();
     }
@@ -167,21 +172,12 @@ export function BuctLoginModal({
         .catch(() => undefined);
     }
 
-    if (syncRes.needsInteractiveLogin) {
-      triggerSensory('tick');
-      actions.triggerToast(
-        networkMode === 'webvpn'
-          ? '请在 WebVPN 中依次点开「教务系统」和「北化在线」后再次同步'
-          : '北化会话未就绪，可切换「校外 WebVPN」或点下方官方网页登录',
-        'amber',
-      );
+    if (syncRes.warnings.length) {
+      actions.triggerToast(syncRes.warnings[0], 'amber');
     } else {
       triggerSensory('confirm');
-      const parts = ['北化平台已连接'];
+      const parts = ['北化教务已连接'];
       if (syncRes.courses.length > 0) parts.push(`导入 ${syncRes.courses.length} 门课`);
-      if (syncRes.snapshot.homeworks.length > 0) {
-        parts.push(`${syncRes.snapshot.homeworks.length} 项待交作业`);
-      }
       actions.triggerToast(parts.join(' · '), 'emerald');
     }
 
@@ -238,12 +234,12 @@ export function BuctLoginModal({
     );
     try {
       await openOfficialBuctWebView(
-        networkMode === 'webvpn' ? BUCT_WEBVPN_URL : BUCT_CAS_LOGIN_URL,
+        networkMode === 'webvpn' ? BUCT_WEBVPN_URL : BUCT_JWGLXT_URL,
         networkMode === 'webvpn' ? '北京化工大学 · WebVPN' : '北京化工大学 · 统一身份认证',
         networkMode,
         true,
       );
-      await finishSyncAndEnter();
+      await finishSyncAndEnter(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : '打开北化官方网页失败');
       setStageText('');
@@ -284,7 +280,7 @@ export function BuctLoginModal({
                 连接北京化工大学教务与北化在线
               </h1>
               <p className="mt-0.5 text-[11px] leading-relaxed text-on-surface-variant">
-                一套账号自动打通正方教务（课表/成绩/考试）与北化在线 MEOL（待交作业/课程通知）
+                登录后请打开个人课表，看到课程后点「完成并同步」。下次会优先沿用本机登录状态。
               </p>
             </div>
             <button
@@ -335,7 +331,7 @@ export function BuctLoginModal({
 
           {networkMode === 'webvpn' && (
             <p className="relative z-10 rounded-xl border border-secondary/35 bg-secondary/10 px-3 py-1.5 text-[10.5px] leading-relaxed text-amber-gold">
-              将通过北化官方 WebVPN（w.buct.edu.cn）通道连接。若校外流量无法直连教务，请使用此模式并在网页内各点开一次教务与北化在线。
+              将通过北化官方 WebVPN（w.buct.edu.cn）通道连接。若校外流量无法直连教务，请使用此模式并在网页内打开教务系统。
             </p>
           )}
 
@@ -396,12 +392,12 @@ export function BuctLoginModal({
               {(
                 [
                   {
-                    label: '登录后自动导入正方教务课表（北化 08:00 作息）',
+                    label: '登录后导入课表，启动和返回应用时自动同步',
                     value: autoImportSchedule,
                     toggle: () => setAutoImportSchedule((v) => !v),
                   },
                   {
-                    label: '同步全部学期成绩、官方 GPA 与期末考试安排',
+                    label: '同步成绩、官方 GPA 与考试安排，开启课表自动同步后启动时更新',
                     value: autoSyncAcademic,
                     toggle: () => setAutoSyncAcademic((v) => !v),
                   },
@@ -417,6 +413,7 @@ export function BuctLoginModal({
                   <button
                     type="button"
                     aria-pressed={item.value}
+                    disabled={busy}
                     onClick={item.toggle}
                     className={`relative h-5 w-10 shrink-0 rounded-full border transition-colors ${
                       item.value
@@ -434,6 +431,9 @@ export function BuctLoginModal({
               ))}
             </div>
 
+            {!autoImportSchedule && !autoSyncAcademic && (
+              <p className="text-xs text-amber-gold">请选择课表或成绩与考试，以验证教务登录。</p>
+            )}
             {!isBuctNativeAndroid() && (
               <div className="flex items-center gap-1.5 rounded-xl border border-cyan-aurora/30 bg-cyan-aurora/10 px-2.5 py-1.5 text-[10.5px] text-cyan-aurora">
                 <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
@@ -461,7 +461,7 @@ export function BuctLoginModal({
               <button
                 type="submit"
                 data-testid="buct-login-submit-btn"
-                disabled={busy}
+                disabled={busy || (!autoImportSchedule && !autoSyncAcademic)}
                 className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-cyan-aurora to-emerald-aurora py-3 text-sm font-bold text-surface shadow-[0_12px_28px_-8px_rgba(6,182,212,0.55)] transition-transform active:scale-[0.98] disabled:opacity-60"
               >
                 {busy ? (
@@ -475,7 +475,7 @@ export function BuctLoginModal({
               <button
                 type="button"
                 data-testid="buct-open-webview-btn"
-                disabled={busy}
+                disabled={busy || (!autoImportSchedule && !autoSyncAcademic)}
                 onClick={() => void handleInteractiveWebLogin()}
                 className="flex w-full items-center justify-center gap-2 rounded-2xl border border-white/15 bg-white/5 py-2.5 text-xs font-medium text-on-surface transition-colors hover:border-cyan-aurora/45 hover:text-cyan-aurora disabled:opacity-50"
               >
@@ -483,7 +483,7 @@ export function BuctLoginModal({
                 <span>
                   {networkMode === 'webvpn'
                     ? '打开北化 WebVPN 官方登录页'
-                    : '打开北化官方网页登录（企业微信扫码 / 验证码）'}
+                    : '打开北化教务管理系统登录'}
                 </span>
                 <ExternalLink className="h-3 w-3 opacity-70" />
               </button>
