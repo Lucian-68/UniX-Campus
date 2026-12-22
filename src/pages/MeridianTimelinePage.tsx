@@ -1,5 +1,6 @@
 import { GitCommitVertical, LayoutGrid } from 'lucide-react';
-import { motion, useReducedMotion } from 'motion/react';
+import { animate, motion, useMotionValue, useReducedMotion } from 'motion/react';
+import type React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { MeridianOrbitalWheel } from '../components/MeridianOrbitalWheel';
@@ -301,6 +302,98 @@ export function MeridianTimelinePage({
     )?.id;
   }, [folios, selectedCourse]);
 
+  // 120Hz directional-locked horizontal swipe-to-change-week physics
+  const weekSwipeX = useMotionValue(0);
+  const suppressWeekSwipeClickRef = useRef(false);
+  const weekGestureRef = useRef<{
+    id: number;
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastT: number;
+    vx: number;
+    locked: 'none' | 'horizontal' | 'vertical';
+    crossed: boolean;
+  } | null>(null);
+
+  const handleWeekPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if ((e.target as HTMLElement)?.closest('input, textarea, select, [data-testid="timetable-view-switcher"]')) {
+      return;
+    }
+    suppressWeekSwipeClickRef.current = false;
+    weekGestureRef.current = {
+      id: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      lastX: e.clientX,
+      lastT: performance.now(),
+      vx: 0,
+      locked: 'none',
+      crossed: false,
+    };
+  };
+
+  const handleWeekPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const g = weekGestureRef.current;
+    if (!g || g.id !== e.pointerId) return;
+    const dx = e.clientX - g.startX;
+    const dy = e.clientY - g.startY;
+    if (g.locked === 'none') {
+      if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+      g.locked = Math.abs(dx) > Math.abs(dy) * 1.25 ? 'horizontal' : 'vertical';
+      if (g.locked === 'horizontal') {
+        suppressWeekSwipeClickRef.current = true;
+      }
+    }
+    if (g.locked !== 'horizontal') return;
+
+    const now = performance.now();
+    const dt = Math.max(1, now - g.lastT) / 1000;
+    g.vx = (e.clientX - g.lastX) / dt;
+    g.lastX = e.clientX;
+    g.lastT = now;
+
+    // Edge rubber-band resistance at Week 1 (offset 0) and Week 20 (offset 19)
+    const atLeftEdge = weekOffset <= 0 && dx > 0;
+    const atRightEdge = weekOffset >= 19 && dx < 0;
+    const damped = atLeftEdge || atRightEdge ? dx * 0.2 : Math.max(-110, Math.min(110, dx * 0.55));
+    weekSwipeX.set(damped);
+
+    const canCommit = !atLeftEdge && !atRightEdge && Math.abs(damped) >= 44;
+    if (canCommit && !g.crossed) {
+      g.crossed = true;
+      triggerSensory('tick');
+    } else if (!canCommit && g.crossed && Math.abs(damped) < 34) {
+      g.crossed = false;
+    }
+  };
+
+  const handleWeekPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    const g = weekGestureRef.current;
+    if (!g || g.id !== e.pointerId) return;
+    weekGestureRef.current = null;
+    if (g.locked !== 'horizontal') return;
+
+    const offset = weekSwipeX.get();
+    const shouldGoNext = (offset <= -44 || (offset < -18 && g.vx < -460)) && weekOffset < 19;
+    const shouldGoPrev = (offset >= 44 || (offset > 18 && g.vx > 460)) && weekOffset > 0;
+
+    if (shouldGoNext) {
+      if (!g.crossed) triggerSensory('tick');
+      actions.setWeekOffset(weekOffset + 1);
+      weekSwipeX.set(reducedMotion ? 0 : 28);
+      animate(weekSwipeX, 0, { type: 'spring', stiffness: 460, damping: 36, mass: 0.72 });
+    } else if (shouldGoPrev) {
+      if (!g.crossed) triggerSensory('tick');
+      actions.setWeekOffset(weekOffset - 1);
+      weekSwipeX.set(reducedMotion ? 0 : -28);
+      animate(weekSwipeX, 0, { type: 'spring', stiffness: 460, damping: 36, mass: 0.72 });
+    } else {
+      animate(weekSwipeX, 0, { type: 'spring', stiffness: 480, damping: 36, mass: 0.72 });
+    }
+  };
+
   const teleportOverlay =
     teleportBeam && typeof document !== 'undefined'
       ? createPortal(
@@ -404,9 +497,23 @@ export function MeridianTimelinePage({
 
         <motion.div
           key={viewMode}
+          data-testid="timetable-week-swipe-stage"
+          style={{ x: weekSwipeX, willChange: 'transform' }}
+          onPointerDown={handleWeekPointerDown}
+          onPointerMove={handleWeekPointerMove}
+          onPointerUp={handleWeekPointerEnd}
+          onPointerCancel={handleWeekPointerEnd}
+          onClickCapture={(e) => {
+            if (suppressWeekSwipeClickRef.current) {
+              suppressWeekSwipeClickRef.current = false;
+              e.stopPropagation();
+              e.preventDefault();
+            }
+          }}
           initial={reducedMotion ? false : { opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          className="touch-pan-y"
         >
         {viewMode === 'timeline' ? (
           <>

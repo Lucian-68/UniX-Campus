@@ -1,14 +1,9 @@
 import { AlertTriangle, CalendarDays, Clock, Layers, Sparkles } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
-import { IS_BUCT_EDITION } from '../config/schoolEdition';
-import { BUCT_SECTIONS } from '../services/buctParsers';
-import {
-  isYouyiCampus,
-  NWPU_CHANGAN_SECTIONS,
-  NWPU_YOUYI_SUMMER_SECTIONS,
-  NWPU_YOUYI_WINTER_SECTIONS,
-} from '../services/nwpuParsers';
+import { resolveSeasonalBellPreset } from '../config/schoolRegistry';
+import { useActiveSchool } from '../hooks/useActiveSchool';
+import { isYouyiCampus } from '../services/nwpuParsers';
 import type { Course, TimelineDay, TimelineNode } from '../types/aura';
 import { triggerSensory } from '../utils/sensory';
 import {
@@ -29,11 +24,8 @@ export interface TimetableWeekGridProps {
   readonly onSwitchToTimeline: () => void;
 }
 
-type GridBellPreset = 'buct' | 'changan' | 'youyi-winter' | 'youyi-summer';
-
 const SECTION_ROW_HEIGHT = 36;
 const SHORT_WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
-const PERIOD_BREAK_SECTIONS = IS_BUCT_EDITION ? new Set([6, 11]) : new Set([5, 7, 11]);
 
 export function TimetableWeekGrid({
   days,
@@ -45,6 +37,7 @@ export function TimetableWeekGrid({
   onSwitchToTimeline,
 }: Readonly<TimetableWeekGridProps>) {
   const reducedMotion = useReducedMotion();
+  const { school } = useActiveSchool();
 
   const [showAllWeeks, setShowAllWeeks] = useState(false);
 
@@ -56,6 +49,7 @@ export function TimetableWeekGrid({
     [allCourses, days, showAllWeeks],
   );
   const autoYouyi = useMemo(() => {
+    if (school.id !== 'nwpu') return false;
     let youyiCount = 0;
     let total = 0;
     for (const day of days) {
@@ -65,7 +59,7 @@ export function TimetableWeekGrid({
       }
     }
     return total > 0 && youyiCount > total / 2;
-  }, [days]);
+  }, [days, school.id]);
 
   const [showWeekend, setShowWeekend] = useState<boolean>(hasWeekendCourses);
   useEffect(() => {
@@ -73,39 +67,43 @@ export function TimetableWeekGrid({
       setShowWeekend(true);
     }
   }, [hasWeekendCourses]);
-  const [bellPreset, setBellPreset] = useState<GridBellPreset>(() => {
-    if (IS_BUCT_EDITION) return 'buct';
-    if (!autoYouyi) return 'changan';
-    const month = new Date().getMonth() + 1;
-    return month >= 5 && month <= 9 ? 'youyi-summer' : 'youyi-winter';
+
+  const [bellPresetId, setBellPresetId] = useState<string>(() => {
+    if (school.id === 'nwpu' && autoYouyi) {
+      const month = new Date().getMonth() + 1;
+      return month >= 5 && month <= 9 ? 'nwpu-youyi-summer' : 'nwpu-youyi-winter';
+    }
+    return resolveSeasonalBellPreset(school).id;
   });
 
-  const bellTable = useMemo(() => {
-    if (bellPreset === 'buct') return BUCT_SECTIONS;
-    if (bellPreset === 'youyi-summer') return NWPU_YOUYI_SUMMER_SECTIONS;
-    if (bellPreset === 'youyi-winter') return NWPU_YOUYI_WINTER_SECTIONS;
-    return NWPU_CHANGAN_SECTIONS;
-  }, [bellPreset]);
+  useEffect(() => {
+    setBellPresetId((prev) => {
+      if (school.bellPresets.some((p) => p.id === prev)) return prev;
+      if (school.id === 'nwpu' && autoYouyi) {
+        const month = new Date().getMonth() + 1;
+        return month >= 5 && month <= 9 ? 'nwpu-youyi-summer' : 'nwpu-youyi-winter';
+      }
+      return resolveSeasonalBellPreset(school).id;
+    });
+  }, [autoYouyi, school]);
 
-  const bellLabel =
-    bellPreset === 'buct'
-      ? '北化 08:00'
-      : bellPreset === 'changan'
-        ? '长安 08:30'
-        : bellPreset === 'youyi-summer'
-          ? '友谊夏 08:00'
-          : '友谊冬 08:00';
+  const activeBellPreset = useMemo(
+    () => school.bellPresets.find((p) => p.id === bellPresetId) ?? resolveSeasonalBellPreset(school),
+    [bellPresetId, school],
+  );
+  const bellTable = activeBellPreset.slots;
+  const bellLabel = activeBellPreset.shortLabel;
+  const periodBreakSections = useMemo(
+    () => new Set(activeBellPreset.periodBreaks),
+    [activeBellPreset.periodBreaks],
+  );
 
   const cycleBellPreset = () => {
-    if (IS_BUCT_EDITION) {
-      triggerSensory('tick');
-      setBellPreset('buct');
-      return;
-    }
     triggerSensory('tick');
-    setBellPreset((prev) =>
-      prev === 'changan' ? 'youyi-winter' : prev === 'youyi-winter' ? 'youyi-summer' : 'changan',
-    );
+    if (school.bellPresets.length <= 1) return;
+    const idx = school.bellPresets.findIndex((p) => p.id === activeBellPreset.id);
+    const next = school.bellPresets[(idx + 1) % school.bellPresets.length];
+    setBellPresetId(next.id);
   };
 
   const visibleDays = useMemo(
@@ -402,7 +400,7 @@ export function TimetableWeekGrid({
             className="flex w-[34px] shrink-0 flex-col border-r border-white/10 bg-surface/65"
           >
             {bellTable.map((slot) => {
-              const isBreak = PERIOD_BREAK_SECTIONS.has(slot.section);
+              const isBreak = periodBreakSections.has(slot.section);
               return (
                 <div
                   key={slot.section}
@@ -431,7 +429,7 @@ export function TimetableWeekGrid({
             {/* Background Horizontal Section Guide Lines */}
             <div aria-hidden="true" className="pointer-events-none absolute inset-0">
               {bellTable.map((slot) => {
-                const isBreak = PERIOD_BREAK_SECTIONS.has(slot.section);
+                const isBreak = periodBreakSections.has(slot.section);
                 return (
                   <div
                     key={slot.section}

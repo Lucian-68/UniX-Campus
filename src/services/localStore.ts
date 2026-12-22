@@ -166,6 +166,7 @@ export function clearUserWorkspace(userId: string | number): void {
   if (typeof window === "undefined" || !window.localStorage) return;
   try {
     window.localStorage.removeItem(storageKey(String(userId)));
+    window.localStorage.removeItem(syncMetaKey(String(userId)));
   } catch {
     // Storage can be unavailable in private browsing; clearing is best effort.
   }
@@ -173,4 +174,84 @@ export function clearUserWorkspace(userId: string | number): void {
 
 export function hasUserWorkspace(userId: string | number): boolean {
   return readEnvelope<WorkspaceData>(String(userId)) !== null;
+}
+
+export interface WorkspaceSyncMeta {
+  readonly cloudRevision: number;
+  readonly cloudEtag?: string;
+  readonly dirty: boolean;
+  readonly lastCloudSyncAt: string | null;
+}
+
+const SYNC_META_PREFIX = "unix.sync_meta.v1:";
+
+function syncMetaKey(userId: string) {
+  return `${SYNC_META_PREFIX}${encodeURIComponent(String(userId).trim())}`;
+}
+
+export function loadWorkspaceSyncMeta(userId: string | number): WorkspaceSyncMeta {
+  const defaults: WorkspaceSyncMeta = {
+    cloudRevision: 0,
+    cloudEtag: undefined,
+    dirty: false,
+    lastCloudSyncAt: null,
+  };
+  if (typeof window === "undefined" || !window.localStorage) return defaults;
+  try {
+    const raw = window.localStorage.getItem(syncMetaKey(String(userId)));
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<WorkspaceSyncMeta>;
+    return {
+      cloudRevision:
+        typeof parsed.cloudRevision === "number" && parsed.cloudRevision >= 0
+          ? parsed.cloudRevision
+          : 0,
+      cloudEtag: typeof parsed.cloudEtag === "string" ? parsed.cloudEtag : undefined,
+      dirty: Boolean(parsed.dirty),
+      lastCloudSyncAt: typeof parsed.lastCloudSyncAt === "string" ? parsed.lastCloudSyncAt : null,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function saveWorkspaceSyncMeta(
+  userId: string | number,
+  meta: WorkspaceSyncMeta,
+): void {
+  if (typeof window === "undefined" || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(syncMetaKey(String(userId)), JSON.stringify(meta));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+/**
+ * Pure deterministic ID-based merger for 409 cloud workspace conflicts:
+ * unions local & cloud arrays by `id` (preferring local records on identical IDs).
+ */
+export function mergeWorkspaceSnapshots<
+  T extends WorkspaceData<{ id: string }, { id: string }, { id: string }, { id: string }>,
+>(local: T, remote: T): T {
+  const mergeById = <V extends { id: string }>(localItems: V[], remoteItems: V[]): V[] => {
+    const byId = new Map<string, V>();
+    for (const item of remoteItems) {
+      if (item && typeof item.id === "string") byId.set(item.id, item);
+    }
+    for (const item of localItems) {
+      if (item && typeof item.id === "string") byId.set(item.id, item);
+    }
+    return Array.from(byId.values());
+  };
+
+  return {
+    ...local,
+    courses: mergeById(local.courses, remote.courses),
+    materials: mergeById(local.materials, remote.materials),
+    folders: mergeById(local.folders, remote.folders),
+    tasks: mergeById(local.tasks, remote.tasks),
+    semesterStart: local.semesterStart || remote.semesterStart,
+    notificationOn: local.notificationOn,
+  };
 }

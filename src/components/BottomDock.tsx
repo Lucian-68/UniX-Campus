@@ -4,7 +4,18 @@
  * Liquid glass navigation dock kinematics adapted from `chen08209/prism_ui` (GNU GPL-3.0).
  */
 
-import { Activity, FlaskConical, FolderKanban, Layers, Plane, PlusCircle, Sparkles } from 'lucide-react';
+import {
+  Activity,
+  Compass,
+  Cpu,
+  FlaskConical,
+  FolderKanban,
+  Landmark,
+  Layers,
+  Plane,
+  PlusCircle,
+  Sparkles,
+} from 'lucide-react';
 import { useReducedMotion } from 'motion/react';
 import type React from 'react';
 import {
@@ -16,7 +27,8 @@ import {
   useState,
 } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { IS_BUCT_EDITION, SCHOOL_META } from '../config/schoolEdition';
+import type { SchoolDockIcon, SchoolManifest } from '../config/schoolRegistry';
+import { useActiveSchool } from '../hooks/useActiveSchool';
 import { LiquidGlassDropletEngine } from '../services/liquidGlassDropletWebGL';
 import { getSpecularRimForSize } from '../services/liquidGlassOptics';
 import { recordTabNavigation } from '../utils/navDirection';
@@ -34,48 +46,67 @@ export interface BottomDockProps {
   readonly onOpenAiDrawer?: () => void;
 }
 
-const DOCK_ITEMS = [
-  {
-    to: '/',
-    label: '审阅',
-    ariaLabel: '待办审阅',
-    testId: 'dock-tab-review',
-    Icon: Layers,
-    match: (p: string) => p === '/',
-  },
-  {
-    to: '/timeline',
-    label: '课表',
-    ariaLabel: '今日课表',
-    testId: 'dock-tab-timeline',
-    Icon: Activity,
-    match: (p: string) => p.startsWith('/timeline'),
-  },
-  {
-    to: '/campus',
-    label: SCHOOL_META.dockLabel,
-    ariaLabel: IS_BUCT_EDITION ? '北化校园专栏' : '西工大翱翔校园',
-    testId: 'dock-tab-campus',
-    Icon: IS_BUCT_EDITION ? FlaskConical : Plane,
-    match: (p: string) => p.startsWith('/campus'),
-  },
-  {
-    to: '/vault',
-    label: '资料',
-    ariaLabel: '课程资料',
-    testId: 'dock-tab-vault',
-    Icon: FolderKanban,
-    match: (p: string) => p.startsWith('/vault') || p.startsWith('/reader'),
-  },
-  {
-    to: '/portal',
-    label: '导入',
-    ariaLabel: '导入与助手',
-    testId: 'dock-tab-portal',
-    Icon: PlusCircle,
-    match: (p: string) => p.startsWith('/portal'),
-  },
-] as const;
+function resolveCampusDockIcon(icon: SchoolDockIcon) {
+  switch (icon) {
+    case 'flask':
+      return FlaskConical;
+    case 'cpu':
+      return Cpu;
+    case 'landmark':
+      return Landmark;
+    case 'compass':
+      return Compass;
+    default:
+      return Plane;
+  }
+}
+
+function buildDockItems(school: SchoolManifest) {
+  return [
+    {
+      to: '/',
+      label: '审阅',
+      ariaLabel: '待办审阅',
+      testId: 'dock-tab-review',
+      Icon: Layers,
+      match: (p: string) => p === '/',
+    },
+    {
+      to: '/timeline',
+      label: '课表',
+      ariaLabel: '今日课表',
+      testId: 'dock-tab-timeline',
+      Icon: Activity,
+      match: (p: string) => p.startsWith('/timeline'),
+    },
+    {
+      to: '/campus',
+      label: school.dockLabel,
+      ariaLabel: school.campusTitle,
+      testId: 'dock-tab-campus',
+      Icon: resolveCampusDockIcon(school.dockIcon),
+      match: (p: string) => p.startsWith('/campus'),
+    },
+    {
+      to: '/vault',
+      label: '资料',
+      ariaLabel: '课程资料',
+      testId: 'dock-tab-vault',
+      Icon: FolderKanban,
+      match: (p: string) => p.startsWith('/vault') || p.startsWith('/reader'),
+    },
+    {
+      to: '/portal',
+      label: '导入',
+      ariaLabel: '导入与助手',
+      testId: 'dock-tab-portal',
+      Icon: PlusCircle,
+      match: (p: string) => p.startsWith('/portal'),
+    },
+  ] as const;
+}
+
+const DOCK_COUNT = 5;
 
 // Generous FlClash / prism_ui droplet proportions & visibly juicy liquid-jelly elasticity
 const LENS_REST_OVERLAP = 10;
@@ -93,7 +124,7 @@ const PULL_LIMIT_RATIO = 7 / 32;
 const FLING_PROJECTION_SEC = 0.1;
 const TOUCH_SLOP_PX = 6;
 const VERTICAL_CANCEL_SLOP_PX = 34;
-const LAST_INDEX = DOCK_ITEMS.length - 1;
+const LAST_INDEX = DOCK_COUNT - 1;
 
 interface VelSample {
   x: number;
@@ -113,10 +144,12 @@ export function BottomDock({
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const reducedMotion = useReducedMotion();
+  const { school } = useActiveSchool();
+  const dockItems = useMemo(() => buildDockItems(school), [school]);
 
   const activeIdx = Math.max(
     0,
-    DOCK_ITEMS.findIndex((item) => item.match(pathname)),
+    dockItems.findIndex((item) => item.match(pathname)),
   );
 
   const [glassMode, setGlassMode] = useState(() => ({
@@ -243,7 +276,7 @@ export function BottomDock({
     const { width: W, height: H } = dimsRef.current;
     if (!s || W <= 0 || H <= 0) return;
 
-    const sw = W / DOCK_ITEMS.length;
+    const sw = W / DOCK_COUNT;
     const baseLensW = sw + LENS_REST_OVERLAP;
     const fullLiftedW = baseLensW + LENS_GROWTH_X * 2;
     const fullLiftedH = H + LENS_GROWTH_Y * 2;
@@ -342,7 +375,7 @@ export function BottomDock({
       liftClamped > 0.004
         ? `translate3d(0, ${itemLiftY.toFixed(2)}px, 0) scale(${itemScale.toFixed(4)})`
         : 'translate3d(0, 0, 0)';
-    for (let i = 0; i < DOCK_ITEMS.length; i++) {
+    for (let i = 0; i < DOCK_COUNT; i++) {
       const span = innerItemRefs.current[i];
       if (span) span.style.transform = itemTransform;
     }
@@ -497,7 +530,7 @@ export function BottomDock({
     }
     if (!engine) return;
 
-    const baseLensW = W / DOCK_ITEMS.length + LENS_REST_OVERLAP;
+    const baseLensW = W / DOCK_COUNT + LENS_REST_OVERLAP;
     const fullLiftedW = baseLensW + LENS_GROWTH_X * 2;
     const fullLiftedH = H + LENS_GROWTH_Y * 2;
     engine.resizeDropletBuffer(fullLiftedW, fullLiftedH);
@@ -516,7 +549,7 @@ export function BottomDock({
       if (!ok || cancelled) return;
       // Pre-warm GPU pipeline with 1 invisible draw so Frame 1 of lift-up has 0ms shader compile stall!
       engine.render({
-        centerX: (activeIdxRef.current + 0.5) * (W / DOCK_ITEMS.length),
+        centerX: (activeIdxRef.current + 0.5) * (W / DOCK_COUNT),
         centerY: H * 0.5,
         lensW: baseLensW,
         lensH: H,
@@ -537,7 +570,7 @@ export function BottomDock({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [trackDims, glassMode, applyVisualFrame]);
+  }, [trackDims, glassMode, school.id, applyVisualFrame]);
 
   useEffect(() => {
     return () => {
@@ -576,7 +609,7 @@ export function BottomDock({
   }, []);
 
   const positionFromClientX = (clientX: number, rectLeft: number, rectWidth: number): number => {
-    const sw = rectWidth / DOCK_ITEMS.length;
+    const sw = rectWidth / DOCK_COUNT;
     const raw = (clientX - rectLeft) / sw - 0.5;
     if (raw < 0) return prismRubberBand(raw, OVERDRAG_SLOTS);
     if (raw > LAST_INDEX) return LAST_INDEX + prismRubberBand(raw - LAST_INDEX, OVERDRAG_SLOTS);
@@ -615,7 +648,7 @@ export function BottomDock({
         const staleGap = nowSec - last.t;
         if (staleGap < 0.075 && dt > 0.008) {
           const vxPxPerSec = (last.x - first.x) / dt;
-          const sw = p.rectWidth / DOCK_ITEMS.length;
+          const sw = p.rectWidth / DOCK_COUNT;
           const leadSlots = (vxPxPerSec / Math.max(sw, 1)) * FLING_PROJECTION_SEC;
           const projected = Math.round(s.lens.target + leadSlots);
           const flung = Math.max(
@@ -653,7 +686,7 @@ export function BottomDock({
       }
 
       // Commit navigation IMMEDIATELY on pointerup for BOTH taps & drags
-      const targetItem = DOCK_ITEMS[targetIdx];
+      const targetItem = dockItems[targetIdx];
       if (!canceled && targetItem) {
         suppressNextClickRef.current = true;
         if (suppressTimerRef.current !== null) window.clearTimeout(suppressTimerRef.current);
@@ -787,7 +820,7 @@ export function BottomDock({
   };
 
   const hasDims = trackDims.width > 0;
-  const fixedBaseLensW = hasDims ? trackDims.width / DOCK_ITEMS.length + LENS_REST_OVERLAP : 0;
+  const fixedBaseLensW = hasDims ? trackDims.width / DOCK_COUNT + LENS_REST_OVERLAP : 0;
   const fixedFullLiftedW = fixedBaseLensW + LENS_GROWTH_X * 2;
   const fixedFullLiftedH = trackDims.height + LENS_GROWTH_Y * 2;
 
@@ -799,7 +832,7 @@ export function BottomDock({
 
   const renderBaseIconsRow = (withAriaDot: boolean) => (
     <>
-      {DOCK_ITEMS.map(({ to, label, Icon, match }) => {
+      {dockItems.map(({ to, label, Icon, match }) => {
         const active = match(pathname);
         return (
           <div
@@ -942,7 +975,7 @@ export function BottomDock({
 
           {/* Layer 2b: Semantic Accessible Interactive Links */}
           <div className="relative z-10 flex flex-1 items-center justify-between">
-            {DOCK_ITEMS.map(({ to, label, ariaLabel, testId, Icon, match }) => {
+            {dockItems.map(({ to, label, ariaLabel, testId, Icon, match }) => {
               const active = match(pathname);
               return (
                 <Link
@@ -1060,7 +1093,7 @@ export function BottomDock({
                   }}
                   className="absolute top-0 left-0 flex items-center justify-between will-change-transform"
                 >
-                  {DOCK_ITEMS.map(({ to, label, Icon }, idx) => (
+                  {dockItems.map(({ to, label, Icon }, idx) => (
                     <div
                       key={`lens-item-${to}`}
                       className="flex min-h-[54px] flex-1 flex-col items-center justify-center py-1.5 text-[10.5px] font-semibold"

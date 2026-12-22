@@ -200,14 +200,11 @@ export function AiEngineModal({ open, onClose }: Readonly<AiEngineModalProps>) {
         <form onSubmit={handleSave} className="space-y-3" noValidate>
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <span className="font-mono text-[10px] tracking-[0.18em] text-cyan-aurora uppercase">
-                UNIX / HYBRID AI ROUTER
-              </span>
               <h1
                 id="ai-engine-modal-title"
                 className="text-base font-bold text-on-surface"
               >
-                AI 模型与课表视觉引擎
+                AI 引擎与视觉模型
               </h1>
             </div>
             <button

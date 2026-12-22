@@ -1,4 +1,5 @@
 import { Capacitor, CapacitorHttp } from "@capacitor/core";
+import type { RemoteSchoolRegistryPayload } from "../config/schoolRegistry";
 import {
   directAskChat,
   directAskPlanner,
@@ -122,11 +123,33 @@ export type AuthUser = {
   email: string;
   displayName: string;
   school: string;
+  schoolId?: string;
   major: string;
   /** Optional because the isolated auth service currently persists core profile fields only. */
   avatarDataUrl?: string;
   signature?: string;
 };
+
+export type CloudWorkspacePayload = {
+  courses: unknown[];
+  materials: unknown[];
+  folders: unknown[];
+  tasks: unknown[];
+  semesterStart: string;
+  notificationOn: boolean;
+  schoolId?: string;
+};
+
+export type CloudWorkspaceSnapshot = {
+  revision: number;
+  checksum: string;
+  updatedAt: number;
+  workspace: CloudWorkspacePayload | null;
+};
+
+export type CloudWorkspacePutResult =
+  | { status: "ok"; snapshot: CloudWorkspaceSnapshot }
+  | { status: "conflict"; serverSnapshot: CloudWorkspaceSnapshot };
 
 export class UnixApiError extends Error {
   code: string;
@@ -308,6 +331,7 @@ export async function logoutAuth(): Promise<void> {
 export async function updateAuthProfile(input: {
   displayName: string;
   school: string;
+  schoolId?: string;
   major: string;
   avatarDataUrl: string;
   signature: string;
@@ -317,6 +341,151 @@ export async function updateAuthProfile(input: {
     body: JSON.stringify(input),
   });
   return result.user;
+}
+
+export async function getCloudWorkspace(
+  etag?: string,
+): Promise<{ notModified: boolean; etag?: string; snapshot: CloudWorkspaceSnapshot | null }> {
+  const timeout = withTimeout(undefined, 12_000);
+  try {
+    const headers: Record<string, string> = { Accept: "application/json" };
+    if (etag) headers["If-None-Match"] = etag;
+    if (NATIVE_AUTH) {
+      const res = await CapacitorHttp.request({
+        url: absoluteAuthUrl("/api/v1/workspace"),
+        method: "GET",
+        headers,
+        connectTimeout: 12_000,
+        readTimeout: 12_000,
+        responseType: "json",
+      });
+      if (res.status === 304) return { notModified: true, etag, snapshot: null };
+      if (res.status === 401 || res.status === 404) return { notModified: false, snapshot: null };
+      if (res.status < 200 || res.status >= 300) {
+        const err = nativeErrorBody(res.data);
+        throw new UnixApiError(err.message || `工作区同步拉取失败（${res.status}）`, {
+          code: err.code,
+          status: res.status,
+          retryable: res.status >= 500,
+        });
+      }
+      const nextEtag = res.headers?.etag || res.headers?.ETag;
+      return { notModified: false, etag: nextEtag, snapshot: res.data as CloudWorkspaceSnapshot };
+    }
+    const response = await fetch(`${AUTH_BASE}/api/v1/workspace`, {
+      credentials: "include",
+      headers,
+      signal: timeout.signal,
+    });
+    if (response.status === 304) return { notModified: true, etag, snapshot: null };
+    if (response.status === 401 || response.status === 404) return { notModified: false, snapshot: null };
+    const snapshot = await readJson<CloudWorkspaceSnapshot>(response);
+    return {
+      notModified: false,
+      etag: response.headers.get("etag") ?? undefined,
+      snapshot,
+    };
+  } finally {
+    timeout.cleanup();
+  }
+}
+
+export async function putCloudWorkspace(
+  baseRevision: number,
+  workspace: CloudWorkspacePayload,
+): Promise<CloudWorkspacePutResult> {
+  const timeout = withTimeout(undefined, 15_000);
+  const payload = { baseRevision, workspace };
+  try {
+    if (NATIVE_AUTH) {
+      const res = await CapacitorHttp.request({
+        url: absoluteAuthUrl("/api/v1/workspace"),
+        method: "PUT",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        data: payload,
+        connectTimeout: 15_000,
+        readTimeout: 15_000,
+        responseType: "json",
+      });
+      if (res.status === 409) {
+        const data = (res.data || {}) as { serverSnapshot?: CloudWorkspaceSnapshot };
+        if (data.serverSnapshot) {
+          return { status: "conflict", serverSnapshot: data.serverSnapshot };
+        }
+      }
+      if (res.status < 200 || res.status >= 300) {
+        const err = nativeErrorBody(res.data);
+        throw new UnixApiError(err.message || `工作区上传失败（${res.status}）`, {
+          code: err.code,
+          status: res.status,
+          retryable: res.status >= 500,
+        });
+      }
+      return { status: "ok", snapshot: res.data as CloudWorkspaceSnapshot };
+    }
+    const response = await fetch(`${AUTH_BASE}/api/v1/workspace`, {
+      method: "PUT",
+      credentials: "include",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: timeout.signal,
+    });
+    if (response.status === 409) {
+      const body = (await response.json().catch(() => ({}))) as {
+        serverSnapshot?: CloudWorkspaceSnapshot;
+      };
+      if (body.serverSnapshot) {
+        return { status: "conflict", serverSnapshot: body.serverSnapshot };
+      }
+    }
+    const snapshot = await readJson<CloudWorkspaceSnapshot>(response);
+    return { status: "ok", snapshot };
+  } finally {
+    timeout.cleanup();
+  }
+}
+
+export async function fetchRemoteSchoolRegistry(
+  etag?: string,
+): Promise<{ notModified: boolean; etag?: string; payload: RemoteSchoolRegistryPayload | null }> {
+  const timeout = withTimeout(undefined, 8_000);
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (etag) headers["If-None-Match"] = etag;
+  try {
+    if (NATIVE_AUTH) {
+      const res = await CapacitorHttp.request({
+        url: absoluteAuthUrl("/api/v1/schools/registry"),
+        method: "GET",
+        headers,
+        connectTimeout: 8_000,
+        readTimeout: 8_000,
+        responseType: "json",
+      });
+      if (res.status === 304) return { notModified: true, etag, payload: null };
+      if (res.status < 200 || res.status >= 300) return { notModified: false, payload: null };
+      return {
+        notModified: false,
+        etag: res.headers?.etag || res.headers?.ETag,
+        payload: res.data as RemoteSchoolRegistryPayload,
+      };
+    }
+    const response = await fetch(`${AUTH_BASE}/api/v1/schools/registry`, {
+      headers,
+      signal: timeout.signal,
+    });
+    if (response.status === 304) return { notModified: true, etag, payload: null };
+    if (!response.ok) return { notModified: false, payload: null };
+    const payload = (await response.json()) as RemoteSchoolRegistryPayload;
+    return {
+      notModified: false,
+      etag: response.headers.get("etag") ?? undefined,
+      payload,
+    };
+  } catch {
+    return { notModified: false, payload: null };
+  } finally {
+    timeout.cleanup();
+  }
 }
 
 function requestId(prefix: string) {

@@ -3,10 +3,12 @@ import {
   BellOff,
   Check,
   ChevronRight,
+  Compass,
   Contrast,
   Cpu,
   FlaskConical,
   GraduationCap,
+  Landmark,
   LogIn,
   LogOut,
   Moon,
@@ -22,8 +24,9 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { AnimatePresence, motion, useMotionValue, animate } from 'motion/react';
-import { memo, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { memo, useEffect, useState } from 'react';
+import { useSheetSwipeDismiss } from '../hooks/useSheetSwipeDismiss';
 import { openNotificationSettings } from '../services/localNotifications';
 import {
   getActiveEngineSummary,
@@ -32,7 +35,13 @@ import {
   subscribeAiConfig,
   type AiEngineConfig,
 } from '../services/aiProvider';
-import { IS_BUCT_EDITION } from '../config/schoolEdition';
+import { useActiveSchool } from '../hooks/useActiveSchool';
+import {
+  loadWiseduSnapshot,
+  requestOpenWiseduLogin,
+  subscribeWiseduSnapshot,
+  type WiseduCampusSnapshot,
+} from '../services/wiseduPortal';
 import {
   loadPrismAppearance,
   PRISM_SEED_PRESETS,
@@ -123,6 +132,7 @@ export const ProfileSheet = memo(function ProfileSheet({
   onRequestAuth,
 }: Readonly<ProfileSheetProps>) {
   const { auth, workspace, actions } = useAuraStore();
+  const { school, allSchools, switchSchool, isBuct } = useActiveSchool();
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -133,69 +143,18 @@ export const ProfileSheet = memo(function ProfileSheet({
   const [soundOn, setSoundOn] = useState<boolean>(() => isSoundEnabled());
   const [hapticMode, setHapticModeState] = useState<HapticMode>(() => getHapticMode());
   const [appearance, setAppearance] = useState<PrismAppearanceConfig>(() =>
-    loadPrismAppearance(IS_BUCT_EDITION),
+    loadPrismAppearance(isBuct),
   );
   const [aiConfig, setAiConfig] = useState<AiEngineConfig>(() => loadAiConfig());
   const [nwpuSnapshot, setNwpuSnapshot] = useState<NwpuCampusSnapshot>(() => loadNwpuSnapshot());
   const [buctSnapshot, setBuctSnapshot] = useState<BuctCampusSnapshot>(() => loadBuctSnapshot());
-  const sheetDragY = useMotionValue(0);
-  const dragStateRef = useRef<{ id: number; startY: number; lastY: number; lastT: number; vy: number } | null>(null);
-
-  useEffect(() => {
-    if (open) {
-      sheetDragY.set(0);
-    }
-  }, [open, sheetDragY]);
-
-  const handleSheetGripPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
-    if ((e.target as HTMLElement)?.closest('button')) return;
-    dragStateRef.current = {
-      id: e.pointerId,
-      startY: e.clientY,
-      lastY: e.clientY,
-      lastT: performance.now(),
-      vy: 0,
-    };
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // Ignore synthetic events
-    }
-  };
-
-  const handleSheetGripPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const d = dragStateRef.current;
-    if (!d || d.id !== e.pointerId) return;
-    const now = performance.now();
-    const dt = Math.max(1, now - d.lastT) / 1000;
-    d.vy = (e.clientY - d.lastY) / dt;
-    d.lastY = e.clientY;
-    d.lastT = now;
-    const dy = e.clientY - d.startY;
-    // Smooth rubber-band resistance upward, 1:1 follow downward
-    sheetDragY.set(dy < 0 ? dy * 0.18 : dy);
-  };
-
-  const handleSheetGripPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
-    const d = dragStateRef.current;
-    if (!d || d.id !== e.pointerId) return;
-    dragStateRef.current = null;
-    try {
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      }
-    } catch {
-      // Ignore
-    }
-    const offset = sheetDragY.get();
-    if (offset > 88 || (offset > 28 && d.vy > 480)) {
-      triggerSensory('tick');
-      onClose();
-    } else {
-      animate(sheetDragY, 0, { type: 'spring', stiffness: 440, damping: 34 });
-    }
-  };
+  const [wiseduSnapshot, setWiseduSnapshot] = useState<WiseduCampusSnapshot>(() =>
+    loadWiseduSnapshot(school.id),
+  );
+  const { dragY: sheetDragY, gripHandlers } = useSheetSwipeDismiss({ open, onClose });
+  const handleSheetGripPointerDown = gripHandlers.onPointerDown;
+  const handleSheetGripPointerMove = gripHandlers.onPointerMove;
+  const handleSheetGripPointerEnd = gripHandlers.onPointerUp;
 
   useEffect(() => subscribeSensory(setSoundOn), []);
   useEffect(() => subscribeHapticMode(setHapticModeState), []);
@@ -203,10 +162,16 @@ export const ProfileSheet = memo(function ProfileSheet({
   useEffect(() => subscribeAiConfig(setAiConfig), []);
   useEffect(() => subscribeNwpuSnapshot(setNwpuSnapshot), []);
   useEffect(() => subscribeBuctSnapshot(setBuctSnapshot), []);
+  useEffect(() => {
+    setWiseduSnapshot(loadWiseduSnapshot(school.id));
+    return subscribeWiseduSnapshot((snap) => {
+      if (snap.schoolId === school.id) setWiseduSnapshot(snap);
+    });
+  }, [school.id]);
 
   const updateAppearance = (patch: Partial<PrismAppearanceConfig>) => {
     triggerSensory('tick');
-    savePrismAppearance({ ...appearance, ...patch }, IS_BUCT_EDITION);
+    savePrismAppearance({ ...appearance, ...patch }, isBuct);
   };
 
   useEffect(() => {
@@ -363,11 +328,8 @@ export const ProfileSheet = memo(function ProfileSheet({
 
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <span className="font-mono text-[10px] tracking-[0.2em] text-cyan-aurora">
-                    UNIX / PROFILE COCKPIT
-                  </span>
                   <h2 id="profile-sheet-title" className="font-display text-base font-bold text-on-surface">
-                    {editing ? '编辑个人资料' : '空间身份与提醒'}
+                    {editing ? '编辑个人资料' : '空间身份与设置'}
                   </h2>
                 </div>
                 <button
@@ -479,13 +441,7 @@ export const ProfileSheet = memo(function ProfileSheet({
                     <dd className="mt-0.5 truncate text-xs font-medium text-on-surface">
                       {user.school && user.school !== '学校'
                         ? user.school
-                        : IS_BUCT_EDITION
-                          ? buctSnapshot.connected
-                            ? '北京化工大学'
-                            : user.school || '未设置'
-                          : nwpuSnapshot.connected
-                            ? '西北工业大学'
-                            : user.school || '未设置'}
+                        : school.schoolName}
                     </dd>
                   </div>
                   <div className="rounded-2xl border border-white/10 bg-surface/60 px-3 py-2.5">
@@ -562,6 +518,76 @@ export const ProfileSheet = memo(function ProfileSheet({
                     </button>
                   </div>
                 </div>
+
+                {/* Offline-First Cloud Workspace Sync Status (Authenticated Accounts) */}
+                {auth.status === 'authenticated' && (
+                  <div
+                    data-testid="cloud-sync-card"
+                    className="liquid-glass space-y-2.5 rounded-folio p-3.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <strong className="block text-xs font-semibold text-on-surface">
+                          工作区云端快照同步
+                        </strong>
+                        <small className="block truncate text-[10px] text-on-surface-variant">
+                          {workspace.cloudSyncStatus === 'syncing'
+                            ? '正在同步课表、资料与任务...'
+                            : workspace.cloudSyncStatus === 'synced'
+                              ? `已同步至云端 · 版本 r${workspace.cloudRevision}`
+                              : workspace.cloudSyncStatus === 'conflict'
+                                ? '检测到多端并发修改，请选择处理方式'
+                                : workspace.cloudSyncStatus === 'offline'
+                                  ? '当前离线，修改已安全保存在本机'
+                                  : `本地优先模式 · 版本 r${workspace.cloudRevision}`}
+                        </small>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid="cloud-sync-now-btn"
+                        disabled={workspace.cloudSyncStatus === 'syncing'}
+                        onClick={() => {
+                          triggerSensory('tick');
+                          void actions.syncCloudWorkspaceNow();
+                        }}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full border border-cyan-aurora/40 bg-cyan-aurora/15 px-2.5 py-1 text-[10.5px] font-medium text-cyan-aurora disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          className={`h-3 w-3 ${
+                            workspace.cloudSyncStatus === 'syncing' ? 'animate-spin' : ''
+                          }`}
+                        />
+                        立即同步
+                      </button>
+                    </div>
+
+                    {workspace.cloudSyncStatus === 'conflict' && workspace.cloudConflict && (
+                      <div className="grid grid-cols-3 gap-1.5 border-t border-white/10 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => void actions.resolveCloudConflict('merge')}
+                          className="rounded-xl border border-emerald-aurora/45 bg-emerald-aurora/15 py-1.5 text-[11px] font-medium text-emerald-aurora"
+                        >
+                          智能合并
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void actions.resolveCloudConflict('keep_local')}
+                          className="rounded-xl border border-white/15 bg-white/5 py-1.5 text-[11px] text-on-surface"
+                        >
+                          保留本机
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void actions.resolveCloudConflict('use_cloud')}
+                          className="rounded-xl border border-cyan-aurora/40 bg-cyan-aurora/15 py-1.5 text-[11px] text-cyan-aurora"
+                        >
+                          使用云端
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Prism UI × Apple HIG Appearance & Liquid Glass Studio */}
                 <div
@@ -790,8 +816,59 @@ export const ProfileSheet = memo(function ProfileSheet({
                   </div>
                 </div>
 
-                {/* School Portal Binding Card (Edition-Specific) */}
-                {IS_BUCT_EDITION ? (
+                {/* Universal Multi-School Switcher */}
+                <div
+                  data-testid="profile-school-switcher"
+                  className="liquid-glass space-y-2.5 rounded-folio p-3.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <strong className="block text-xs font-semibold text-on-surface">
+                        所属高校与教务适配
+                      </strong>
+                      <small className="block truncate text-[10px] text-on-surface-variant">
+                        当前：{school.schoolName} · {school.campusSubtitle}
+                      </small>
+                    </div>
+                    <span className="shrink-0 rounded-full border border-cyan-aurora/35 bg-cyan-aurora/12 px-2 py-0.5 font-mono text-[10px] text-cyan-aurora">
+                      {school.shortCode}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-5 gap-1.5 border-t border-white/8 pt-2.5">
+                    {allSchools.slice(0, 5).map((item) => {
+                      const active = item.id === school.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          data-testid={`profile-school-${item.id}`}
+                          aria-pressed={active}
+                          onClick={() => {
+                            if (active) return;
+                            triggerSensory('tick');
+                            switchSchool(item.id);
+                            if (auth.status === 'authenticated') {
+                              void auth.updateProfile({
+                                school: item.schoolName,
+                                schoolId: item.id,
+                              });
+                            }
+                          }}
+                          className={`rounded-xl border px-1.5 py-1.5 text-[11px] font-medium transition-colors ${
+                            active
+                              ? 'border-cyan-aurora/55 bg-cyan-aurora/15 text-cyan-aurora'
+                              : 'border-white/10 bg-surface/55 text-on-surface-variant hover:border-white/25'
+                          }`}
+                        >
+                          {item.dockLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* School Portal Binding Card (Runtime-Adaptive) */}
+                {school.portalType === 'buct' ? (
                   <button
                     type="button"
                     data-testid="open-buct-portal-btn"
@@ -821,7 +898,7 @@ export const ProfileSheet = memo(function ProfileSheet({
                       <ChevronRight className="h-3 w-3" />
                     </span>
                   </button>
-                ) : (
+                ) : school.portalType === 'nwpu' ? (
                   <button
                     type="button"
                     data-testid="open-nwpu-portal-btn"
@@ -851,6 +928,50 @@ export const ProfileSheet = memo(function ProfileSheet({
                       <ChevronRight className="h-3 w-3" />
                     </span>
                   </button>
+                ) : school.portalType === 'wisedu' ? (
+                  <button
+                    type="button"
+                    data-testid="open-wisedu-portal-btn"
+                    onClick={() => {
+                      triggerSensory('tick');
+                      requestOpenWiseduLogin(school.id);
+                    }}
+                    className="kinetic-glass flex w-full items-center justify-between gap-3 rounded-folio px-3.5 py-3 text-left transition-colors hover:border-cyan-aurora/50"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-cyan-aurora/45 bg-cyan-aurora/15 text-cyan-aurora">
+                        {school.dockIcon === 'cpu' ? <Cpu className="h-4 w-4" /> : <Landmark className="h-4 w-4" />}
+                      </span>
+                      <div className="min-w-0">
+                        <strong className="block text-xs font-semibold text-on-surface">
+                          {school.schoolName} · 金智 EHall 同步
+                        </strong>
+                        <small className="block truncate text-[10px] text-on-surface-variant">
+                          {wiseduSnapshot.connected
+                            ? `已同步 ${wiseduSnapshot.courses.length} 节课程 · ${wiseduSnapshot.grades.length} 条成绩`
+                            : '交互登录官方大厅，兼容验证码与校外 WebVPN'}
+                        </small>
+                      </div>
+                    </div>
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-cyan-aurora/40 bg-cyan-aurora/15 px-2.5 py-1 text-[10.5px] font-medium text-cyan-aurora">
+                      {wiseduSnapshot.connected ? '同步' : '登录'}
+                      <ChevronRight className="h-3 w-3" />
+                    </span>
+                  </button>
+                ) : (
+                  <div className="kinetic-glass flex items-center gap-2.5 rounded-folio px-3.5 py-3">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-emerald-aurora/40 bg-emerald-aurora/15 text-emerald-aurora">
+                      <Compass className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <strong className="block text-xs font-semibold text-on-surface">
+                        通用高校模式
+                      </strong>
+                      <small className="block truncate text-[10px] text-on-surface-variant">
+                        无需教务绑定 · 支持 AI 截图导课与手动排课
+                      </small>
+                    </div>
+                  </div>
                 )}
 
                 {/* AI Model & Vision Engine Router Card */}

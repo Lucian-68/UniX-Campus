@@ -8,8 +8,19 @@ import React, {
   useState,
 } from 'react';
 import { IS_BUCT_EDITION } from '../config/schoolEdition';
+import {
+  applyRemoteSchoolRegistry,
+  getActiveSchoolId,
+  getActiveSchoolManifest,
+  hasExplicitSchoolSelection,
+  setActiveSchoolId,
+  subscribeActiveSchool,
+  type SchoolId,
+} from '../config/schoolRegistry';
 import { mergeBuctCourses } from '../services/buctParsers';
 import { canAutoSyncBuct, syncAllBuctData, isBuctNativeAndroid, loadBuctSnapshot } from '../services/buctPortal';
+import { syncNativeTimetableWidget } from '../services/nativeWidgetBridge';
+import { mergeScopedCourses } from '../services/wiseduParsers';
 import {
   checkNotificationPermission,
   cancelManagedNativeNotifications,
@@ -21,23 +32,30 @@ import {
 } from '../services/localNotifications';
 import {
   loadUserWorkspace,
+  loadWorkspaceSyncMeta,
+  mergeWorkspaceSnapshots,
   saveUserWorkspace,
+  saveWorkspaceSyncMeta,
   type WorkspaceData,
 } from '../services/localStore';
 import {
   UnixApiError,
   askChat,
   askPlanner,
+  fetchRemoteSchoolRegistry,
   getAuthUser,
+  getCloudWorkspace,
   loginAuth,
   logoutAuth,
   materialTextFromParse,
   parseMaterial,
+  putCloudWorkspace,
   registerAuth,
   sendAuthCode,
   updateAuthProfile,
   type AuthUser,
   type ChatReply,
+  type CloudWorkspaceSnapshot,
   type ParseResult,
   type PlanPreview,
   type PlannerDocument,
@@ -1135,13 +1153,16 @@ export interface AuraAuthContext {
   enterGuestMode: () => void;
   logout: () => Promise<void>;
   updateProfile: (input: {
-    displayName: string;
-    school: string;
-    major: string;
-    avatarDataUrl: string;
-    signature: string;
+    displayName?: string;
+    school?: string;
+    schoolId?: string;
+    major?: string;
+    avatarDataUrl?: string;
+    signature?: string;
   }) => Promise<AuthUser>;
 }
+
+export type CloudSyncStatus = 'idle' | 'syncing' | 'synced' | 'offline' | 'conflict';
 
 export interface AuraWorkspaceContext {
   courses: Course[];
@@ -1158,6 +1179,9 @@ export interface AuraWorkspaceContext {
   notificationOn: boolean;
   permission: NotificationPermission;
   lastSavedAt: string | null;
+  cloudSyncStatus: CloudSyncStatus;
+  cloudRevision: number;
+  cloudConflict: CloudWorkspaceSnapshot | null;
   weekOffset: number;
   activeDayId: string;
   activeFolioId: string;
@@ -1173,7 +1197,10 @@ export interface AuraActionsContext {
   addCourse: (course: Omit<Course, 'id'> & { id?: string }) => Course;
   deleteCourse: (courseId: string) => void;
   applyBuctSchedule: (courses: ImportedCourse[], start: string, replace?: boolean) => void;
+  applyWiseduSchedule: (schoolId: SchoolId, courses: ImportedCourse[], start: string, replace?: boolean) => void;
   importCourses: (imported: ImportedCourse[], mode?: 'merge' | 'replace') => number;
+  syncCloudWorkspaceNow: () => Promise<void>;
+  resolveCloudConflict: (strategy: 'keep_local' | 'use_cloud' | 'merge') => Promise<void>;
   updateSemesterStart: (nextDate: string) => void;
   createFolder: (name: string) => MaterialFolder | null;
   renameFolder: (folderId: string, nextName: string) => void;
@@ -1278,11 +1305,47 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
   const [meta, setMeta] = useState<AuraMetaState>(createEmptyMeta);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const [activeSchoolId, setActiveSchoolIdState] = useState<SchoolId>(() => getActiveSchoolId());
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>('idle');
+  const [cloudRevision, setCloudRevision] = useState<number>(0);
+  const [cloudConflict, setCloudConflict] = useState<CloudWorkspaceSnapshot | null>(null);
+  const cloudSyncGenRef = useRef(0);
+  const suppressNextCloudPushRef = useRef(false);
   const [permission, setPermission] = useState<NotificationPermission>({
     supported: false,
     display: 'unsupported',
     granted: false,
   });
+
+  useEffect(() => {
+    return subscribeActiveSchool((nextId) => {
+      setActiveSchoolIdState(nextId);
+    });
+  }, []);
+
+  // Non-blocking startup hot-update for remote school registry (ETag-cached, offline-safe)
+  useEffect(() => {
+    let active = true;
+    const etagKey = 'unix.school_registry_etag.v1';
+    const cachedEtag =
+      typeof window !== 'undefined' && window.localStorage
+        ? window.localStorage.getItem(etagKey) ?? undefined
+        : undefined;
+    void fetchRemoteSchoolRegistry(cachedEtag).then((res) => {
+      if (!active || res.notModified || !res.payload) return;
+      applyRemoteSchoolRegistry(res.payload);
+      if (res.etag && typeof window !== 'undefined' && window.localStorage) {
+        try {
+          window.localStorage.setItem(etagKey, res.etag);
+        } catch {
+          // Ignore quota errors
+        }
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const activeStorageKey = useMemo(() => {
     if (authStatus === 'guest') return GUEST_USER_ID;
@@ -1388,6 +1451,11 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
       }
       setSemesterStart(hydratedStart);
       setNotificationOn(ws.notificationOn);
+      const syncMeta = loadWorkspaceSyncMeta(storageKey);
+      setCloudRevision(syncMeta.cloudRevision);
+      setCloudConflict(null);
+      setCloudSyncStatus('idle');
+      suppressNextCloudPushRef.current = true;
       const currentWeek = semesterWeekForDate(hydratedStart, new Date()) ?? 1;
       setWeekOffsetState(Math.max(0, Math.min(19, currentWeek - 1)));
       setMeta({
@@ -1418,6 +1486,9 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
           const normalized = toUserProfile(account);
           setUser(normalized);
           setAuthStatus('authenticated');
+          if (account.schoolId && !hasExplicitSchoolSelection()) {
+            setActiveSchoolId(account.schoolId as SchoolId);
+          }
           hydrateForUser(String(normalized.id), EMPTY_WORKSPACE, createEmptyMeta());
           return;
         }
@@ -1504,6 +1575,191 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
       enabled: notificationOn,
     });
   }, [activeStorageKey, courses, dataHydrated, notificationOn, semesterStart, tasks]);
+
+  // Debounced push of today's timetable snapshot to Android Native Home-Screen Widget
+  useEffect(() => {
+    if (!dataHydrated) return;
+    const schoolManifest = getActiveSchoolManifest();
+    const timer = window.setTimeout(() => {
+      void syncNativeTimetableWidget(courses, semesterStart, schoolManifest);
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [activeSchoolId, courses, dataHydrated, semesterStart]);
+
+  // Offline-first Cloud Workspace Sync helpers (optimistic concurrency with 409 conflict guard)
+  const syncCloudWorkspaceNow = useCallback(async () => {
+    if (authStatus !== 'authenticated' || !user || !dataHydrated) return;
+    const userId = String(user.id);
+    const gen = ++cloudSyncGenRef.current;
+    setCloudSyncStatus('syncing');
+    const localMeta = loadWorkspaceSyncMeta(userId);
+    const localWs: PersistedWorkspace = {
+      courses,
+      materials,
+      folders,
+      tasks,
+      semesterStart,
+      notificationOn,
+    };
+
+    try {
+      if (!localMeta.dirty || localMeta.cloudRevision === 0) {
+        const remote = await getCloudWorkspace(localMeta.cloudEtag);
+        if (gen !== cloudSyncGenRef.current) return;
+        if (remote.notModified) {
+          setCloudSyncStatus('synced');
+          return;
+        }
+        const snap = remote.snapshot;
+        if (snap && snap.revision > localMeta.cloudRevision && snap.workspace) {
+          const hasLocalContent =
+            localWs.courses.length > 0 || localWs.materials.length > 0 || localWs.tasks.length > 0;
+          if (localMeta.dirty && hasLocalContent) {
+            setCloudConflict(snap);
+            setCloudSyncStatus('conflict');
+            return;
+          }
+          suppressNextCloudPushRef.current = true;
+          setCourses(Array.isArray(snap.workspace.courses) ? (snap.workspace.courses as Course[]) : []);
+          setMaterials(Array.isArray(snap.workspace.materials) ? (snap.workspace.materials as MaterialItem[]) : []);
+          setFolders(Array.isArray(snap.workspace.folders) ? (snap.workspace.folders as MaterialFolder[]) : []);
+          setTasks(Array.isArray(snap.workspace.tasks) ? (snap.workspace.tasks as Task[]) : []);
+          if (snap.workspace.semesterStart) setSemesterStart(snap.workspace.semesterStart);
+          setNotificationOn(Boolean(snap.workspace.notificationOn));
+          if (snap.workspace.schoolId) setActiveSchoolId(snap.workspace.schoolId as SchoolId);
+          saveWorkspaceSyncMeta(userId, {
+            cloudRevision: snap.revision,
+            cloudEtag: remote.etag,
+            dirty: false,
+            lastCloudSyncAt: new Date().toISOString(),
+          });
+          setCloudRevision(snap.revision);
+          setCloudConflict(null);
+          setCloudSyncStatus('synced');
+          return;
+        }
+      }
+
+      const putRes = await putCloudWorkspace(localMeta.cloudRevision, {
+        ...localWs,
+        schoolId: getActiveSchoolId(),
+      });
+      if (gen !== cloudSyncGenRef.current) return;
+      if (putRes.status === 'conflict') {
+        setCloudConflict(putRes.serverSnapshot);
+        setCloudSyncStatus('conflict');
+        return;
+      }
+      saveWorkspaceSyncMeta(userId, {
+        cloudRevision: putRes.snapshot.revision,
+        dirty: false,
+        lastCloudSyncAt: new Date().toISOString(),
+      });
+      setCloudRevision(putRes.snapshot.revision);
+      setCloudConflict(null);
+      setCloudSyncStatus('synced');
+    } catch {
+      if (gen !== cloudSyncGenRef.current) return;
+      setCloudSyncStatus('offline');
+    }
+  }, [authStatus, courses, dataHydrated, folders, materials, notificationOn, semesterStart, tasks, user]);
+
+  const resolveCloudConflict = useCallback(
+    async (strategy: 'keep_local' | 'use_cloud' | 'merge') => {
+      if (authStatus !== 'authenticated' || !user || !cloudConflict) return;
+      const userId = String(user.id);
+      const serverRev = cloudConflict.revision;
+      const remoteWs = cloudConflict.workspace;
+      const localWs: PersistedWorkspace = {
+        courses,
+        materials,
+        folders,
+        tasks,
+        semesterStart,
+        notificationOn,
+      };
+
+      if (strategy === 'use_cloud' && remoteWs) {
+        suppressNextCloudPushRef.current = true;
+        setCourses(Array.isArray(remoteWs.courses) ? (remoteWs.courses as Course[]) : []);
+        setMaterials(Array.isArray(remoteWs.materials) ? (remoteWs.materials as MaterialItem[]) : []);
+        setFolders(Array.isArray(remoteWs.folders) ? (remoteWs.folders as MaterialFolder[]) : []);
+        setTasks(Array.isArray(remoteWs.tasks) ? (remoteWs.tasks as Task[]) : []);
+        if (remoteWs.semesterStart) setSemesterStart(remoteWs.semesterStart);
+        setNotificationOn(Boolean(remoteWs.notificationOn));
+        saveWorkspaceSyncMeta(userId, {
+          cloudRevision: serverRev,
+          dirty: false,
+          lastCloudSyncAt: new Date().toISOString(),
+        });
+        setCloudRevision(serverRev);
+        setCloudConflict(null);
+        setCloudSyncStatus('synced');
+        triggerToast('已切换为云端最新工作区', 'cyan');
+        return;
+      }
+
+      const targetWs =
+        strategy === 'merge' && remoteWs
+          ? mergeWorkspaceSnapshots(localWs, {
+              courses: (remoteWs.courses as Course[]) ?? [],
+              materials: (remoteWs.materials as MaterialItem[]) ?? [],
+              folders: (remoteWs.folders as MaterialFolder[]) ?? [],
+              tasks: (remoteWs.tasks as Task[]) ?? [],
+              semesterStart: remoteWs.semesterStart || localWs.semesterStart,
+              notificationOn: Boolean(remoteWs.notificationOn),
+            })
+          : localWs;
+
+      setCloudSyncStatus('syncing');
+      try {
+        const res = await putCloudWorkspace(serverRev, {
+          ...targetWs,
+          schoolId: getActiveSchoolId(),
+        });
+        if (res.status === 'ok') {
+          if (strategy === 'merge') {
+            suppressNextCloudPushRef.current = true;
+            setCourses(targetWs.courses);
+            setMaterials(targetWs.materials);
+            setFolders(targetWs.folders);
+            setTasks(targetWs.tasks);
+          }
+          saveWorkspaceSyncMeta(userId, {
+            cloudRevision: res.snapshot.revision,
+            dirty: false,
+            lastCloudSyncAt: new Date().toISOString(),
+          });
+          setCloudRevision(res.snapshot.revision);
+          setCloudConflict(null);
+          setCloudSyncStatus('synced');
+          triggerToast(strategy === 'merge' ? '已智能合并并同步云端' : '已以本机版本覆盖云端', 'emerald');
+        } else {
+          setCloudConflict(res.serverSnapshot);
+          setCloudSyncStatus('conflict');
+        }
+      } catch {
+        setCloudSyncStatus('offline');
+        triggerToast('网络连接失败，已保留本地数据', 'amber');
+      }
+    },
+    [authStatus, cloudConflict, courses, folders, materials, notificationOn, semesterStart, tasks, triggerToast, user],
+  );
+
+  // Automatic initial pull + debounced background push when authenticated
+  useEffect(() => {
+    if (authStatus !== 'authenticated' || !user || !dataHydrated) return;
+    if (suppressNextCloudPushRef.current) {
+      suppressNextCloudPushRef.current = false;
+      const pullTimer = window.setTimeout(() => void syncCloudWorkspaceNow(), 600);
+      return () => window.clearTimeout(pullTimer);
+    }
+    const userId = String(user.id);
+    const prevMeta = loadWorkspaceSyncMeta(userId);
+    saveWorkspaceSyncMeta(userId, { ...prevMeta, dirty: true });
+    const pushTimer = window.setTimeout(() => void syncCloudWorkspaceNow(), 2500);
+    return () => window.clearTimeout(pushTimer);
+  }, [authStatus, courses, dataHydrated, folders, materials, notificationOn, semesterStart, syncCloudWorkspaceNow, tasks, user]);
 
   useEffect(() => {
     let cleanup: (() => Promise<void>) | undefined;
@@ -1604,21 +1860,27 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
 
   const updateProfile = useCallback(
     async (input: {
-      displayName: string;
-      school: string;
-      major: string;
-      avatarDataUrl: string;
-      signature: string;
+      displayName?: string;
+      school?: string;
+      schoolId?: string;
+      major?: string;
+      avatarDataUrl?: string;
+      signature?: string;
     }): Promise<AuthUser> => {
-      if (authStatus === 'guest' || (IS_BUCT_EDITION && authStatus === 'anonymous' &&
+      const base = user ?? GUEST_DEFAULT_PROFILE;
+      const resolvedInput = {
+        displayName: (input.displayName ?? base.displayName).trim() || GUEST_DEFAULT_PROFILE.displayName,
+        school: (input.school ?? base.school ?? '').trim(),
+        schoolId: input.schoolId ?? base.schoolId ?? getActiveSchoolId(),
+        major: (input.major ?? base.major ?? '').trim(),
+        avatarDataUrl: input.avatarDataUrl ?? base.avatarDataUrl ?? '',
+        signature: (input.signature ?? base.signature ?? '').trim(),
+      };
+      if (authStatus === 'guest' || (authStatus === 'anonymous' &&
           window.localStorage.getItem(GUEST_ACTIVE_KEY) === '1')) {
         const nextGuest: AuthUser = {
-          ...(user ?? GUEST_DEFAULT_PROFILE),
-          displayName: input.displayName.trim() || GUEST_DEFAULT_PROFILE.displayName,
-          school: input.school.trim(),
-          major: input.major.trim(),
-          avatarDataUrl: input.avatarDataUrl,
-          signature: input.signature.trim(),
+          ...base,
+          ...resolvedInput,
         };
         if (typeof window !== 'undefined' && window.localStorage) {
           window.localStorage.setItem(GUEST_PROFILE_KEY, JSON.stringify(nextGuest));
@@ -1628,15 +1890,15 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
         return nextGuest;
       }
 
-      const updated = await updateAuthProfile(input);
+      const updated = await updateAuthProfile(resolvedInput);
       const normalized = toUserProfile(updated);
       const merged: AuthUser = {
         ...normalized,
         avatarDataUrl:
           updated.avatarDataUrl === undefined
-            ? input.avatarDataUrl || user?.avatarDataUrl || ''
+            ? resolvedInput.avatarDataUrl
             : normalized.avatarDataUrl,
-        signature: updated.signature === undefined ? input.signature : normalized.signature,
+        signature: updated.signature === undefined ? resolvedInput.signature : normalized.signature,
       };
       setUser(merged);
       triggerToast('个人资料已同步至云端', 'emerald');
@@ -1925,8 +2187,22 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
     }
   }, []);
 
+  const applyWiseduSchedule = useCallback(
+    (schoolId: SchoolId, incoming: ImportedCourse[], start: string, replace = false) => {
+      if (!incoming.length) return;
+      setCourses((prev) => mergeScopedCourses(prev, incoming, `wisedu-${schoolId}-`, replace));
+      if (parseLocalDate(start)) {
+        setSemesterStart(start);
+        const week = semesterWeekForDate(start, new Date()) ?? 1;
+        setWeekOffsetState(Math.max(0, Math.min(19, week - 1)));
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
-    if (!IS_BUCT_EDITION || !isBuctNativeAndroid() || !activeStorageKey || !dataHydrated) return;
+    const buctActive = activeSchoolId === 'buct' || IS_BUCT_EDITION;
+    if (!buctActive || !isBuctNativeAndroid() || !activeStorageKey || !dataHydrated) return;
     let active = true;
     const refresh = async (startup: boolean) => {
       if (document.hidden || !canAutoSyncBuct(activeStorageKey, startup)) return;
@@ -2478,11 +2754,17 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
       notificationOn,
       permission,
       lastSavedAt,
+      cloudSyncStatus,
+      cloudRevision,
+      cloudConflict,
       weekOffset,
       activeDayId: meta.activeDayId,
       activeFolioId: meta.activeFolioId,
     }),
     [
+      cloudConflict,
+      cloudRevision,
+      cloudSyncStatus,
       courses,
       days,
       folders,
@@ -2514,7 +2796,10 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
       addCourse,
       deleteCourse,
       applyBuctSchedule,
+      applyWiseduSchedule,
       importCourses,
+      syncCloudWorkspaceNow,
+      resolveCloudConflict,
       updateSemesterStart,
       createFolder,
       renameFolder,
@@ -2556,11 +2841,13 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
       editProposal,
       healConflict,
       applyBuctSchedule,
+      applyWiseduSchedule,
       importCourses,
       moveMaterialToFolder,
       parseTextIntake,
       renameFolder,
       resetProposals,
+      resolveCloudConflict,
       restoreTask,
       runChat,
       runPlanner,
@@ -2568,6 +2855,7 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
       selectFolio,
       setWeekOffset,
       submitTaskFeedback,
+      syncCloudWorkspaceNow,
       syncNotifications,
       toggleNotifications,
       toggleTaskNode,

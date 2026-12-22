@@ -1,10 +1,12 @@
-import { Eye, EyeOff, FlaskConical, GraduationCap, Mail, ShieldCheck, Sparkles, WifiOff, X } from 'lucide-react';
+import { Compass, Cpu, Eye, EyeOff, FlaskConical, GraduationCap, Landmark, Mail, ShieldCheck, Sparkles, WifiOff, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
-import { IS_BUCT_EDITION } from '../config/schoolEdition';
+import { useActiveSchool } from '../hooks/useActiveSchool';
 import { requestOpenBuctLogin } from '../services/buctPortal';
 import { requestOpenNwpuLogin } from '../services/nwpuPortal';
+import { requestOpenWiseduLogin } from '../services/wiseduPortal';
 import { useAuraStore } from '../state/useAuraStore';
+import { triggerSensory } from '../utils/sensory';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -22,6 +24,7 @@ export function AuthGateModal({
   initialMode = 'login',
 }: Readonly<AuthGateModalProps>) {
   const { auth } = useAuraStore();
+  const { school, allSchools, switchSchool } = useActiveSchool();
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -182,7 +185,7 @@ export function AuthGateModal({
                 </div>
                 <div>
                   <span className="font-mono text-[10px] tracking-[0.18em] text-cyan-aurora">
-                    {IS_BUCT_EDITION ? 'UNIX · BUCT 北化版' : 'UNIX · NWPU 翱翔版'}
+                    UNIX · {school.shortCode} {school.dockLabel}
                   </span>
                   <h1 id="auth-gate-title" className="font-display text-lg font-bold text-on-surface">
                     {mode === 'login' ? '接入空间工作台' : '创建 UniX 账号'}
@@ -349,8 +352,40 @@ export function AuthGateModal({
               </button>
             </form>
 
-            <div className="relative z-10 mt-4 space-y-2 border-t border-white/10 pt-3.5">
-              {IS_BUCT_EDITION ? (
+            <div className="relative z-10 mt-4 space-y-2.5 border-t border-white/10 pt-3.5">
+              {/* Universal Multi-School Quick Picker */}
+              <div className="space-y-1.5" data-testid="auth-school-picker">
+                <div className="flex items-center justify-between text-[10.5px] text-on-surface-variant">
+                  <span>选择所属高校</span>
+                  <span className="font-mono text-[10px] text-cyan-aurora">{school.schoolName}</span>
+                </div>
+                <div className="grid grid-cols-5 gap-1">
+                  {allSchools.slice(0, 5).map((item) => {
+                    const selected = item.id === school.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        data-testid={`auth-school-opt-${item.id}`}
+                        aria-pressed={selected}
+                        onClick={() => {
+                          triggerSensory('tick');
+                          switchSchool(item.id);
+                        }}
+                        className={`rounded-xl border px-1 py-1.5 text-[11px] font-medium transition-colors ${
+                          selected
+                            ? 'border-cyan-aurora/60 bg-cyan-aurora/18 text-cyan-aurora'
+                            : 'border-white/10 bg-white/[0.04] text-on-surface-variant hover:text-on-surface'
+                        }`}
+                      >
+                        {item.dockLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {school.portalType === 'buct' ? (
                 <button
                   type="button"
                   data-testid="auth-buct-portal-btn"
@@ -363,16 +398,16 @@ export function AuthGateModal({
                     </span>
                     <span className="min-w-0">
                       <strong className="block text-xs font-semibold text-on-surface">
-                        北京化工大学 · 统一身份认证
+                        {school.authPortalLabel}
                       </strong>
                       <small className="block truncate text-[10px] text-on-surface-variant">
-                        公网 / WebVPN 双通道同步正方课表与北化在线作业
+                        {school.authPortalHint}
                       </small>
                     </span>
                   </span>
                   <span className="shrink-0 font-mono text-[10px] font-semibold text-cyan-aurora">BUCT →</span>
                 </button>
-              ) : (
+              ) : school.portalType === 'nwpu' ? (
                 <button
                   type="button"
                   data-testid="auth-nwpu-portal-btn"
@@ -385,15 +420,51 @@ export function AuthGateModal({
                     </span>
                     <span className="min-w-0">
                       <strong className="block text-xs font-semibold text-on-surface">
-                        西北工业大学 · 翱翔门户登录
+                        {school.authPortalLabel}
                       </strong>
                       <small className="block truncate text-[10px] text-on-surface-variant">
-                        学号直连自动导入课表、GPA 成绩与宿舍电费
+                        {school.authPortalHint}
                       </small>
                     </span>
                   </span>
                   <span className="shrink-0 font-mono text-[10px] font-semibold text-primary">NWPU →</span>
                 </button>
+              ) : school.portalType === 'wisedu' ? (
+                <button
+                  type="button"
+                  data-testid="auth-wisedu-portal-btn"
+                  onClick={() => requestOpenWiseduLogin(school.id)}
+                  className="flex w-full items-center justify-between gap-2 rounded-2xl border border-cyan-aurora/45 bg-gradient-to-r from-cyan-aurora/20 via-cyan-aurora/12 to-violet-aurora/12 px-3.5 py-2.5 text-left transition-colors hover:border-cyan-aurora/75 active:scale-[0.99]"
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-cyan-aurora/45 bg-cyan-aurora/20 text-cyan-aurora">
+                      {school.dockIcon === 'cpu' ? <Cpu className="h-4 w-4" /> : <Landmark className="h-4 w-4" />}
+                    </span>
+                    <span className="min-w-0">
+                      <strong className="block text-xs font-semibold text-on-surface">
+                        {school.authPortalLabel}
+                      </strong>
+                      <small className="block truncate text-[10px] text-on-surface-variant">
+                        {school.authPortalHint}
+                      </small>
+                    </span>
+                  </span>
+                  <span className="shrink-0 font-mono text-[10px] font-semibold text-cyan-aurora">
+                    {school.shortCode} →
+                  </span>
+                </button>
+              ) : (
+                <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-aurora/35 bg-emerald-aurora/10 px-3.5 py-2.5 text-left">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-emerald-aurora/40 bg-emerald-aurora/15 text-emerald-aurora">
+                    <Compass className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0">
+                    <strong className="block text-xs font-semibold text-on-surface">{school.authPortalLabel}</strong>
+                    <small className="block truncate text-[10px] text-on-surface-variant">
+                      {school.authPortalHint}
+                    </small>
+                  </span>
+                </div>
               )}
 
               <button

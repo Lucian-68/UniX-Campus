@@ -30,9 +30,10 @@ import {
   subscribeAiConfig,
   type AiEngineConfig,
 } from '../services/aiProvider';
-import { IS_BUCT_EDITION } from '../config/schoolEdition';
+import { useActiveSchool } from '../hooks/useActiveSchool';
 import { loadBuctSnapshot, requestOpenBuctLogin, syncAllBuctData } from '../services/buctPortal';
 import { requestOpenNwpuLogin } from '../services/nwpuPortal';
+import { requestOpenWiseduLogin } from '../services/wiseduPortal';
 import {
   buildNotificationSchedule,
   nextIncompleteTaskNode,
@@ -195,11 +196,8 @@ export function AddCourseModal({
         <form onSubmit={handleSubmit} className="space-y-3" noValidate>
           <div className="flex items-start justify-between gap-2">
             <div>
-              <span className="font-mono text-[10px] tracking-widest text-emerald-aurora uppercase">
-                MERIDIAN / ADD COURSE
-              </span>
               <h1 id="add-course-modal-title" className="text-base font-bold text-on-surface">
-                添加课程至时光轨
+                添加课程
               </h1>
             </div>
             <button
@@ -392,15 +390,17 @@ export function CourseDetailModal({
                 <BookOpen className="h-4 w-4" />
               </span>
               <div className="min-w-0">
-                <span className="font-mono text-[10px] tracking-widest text-cyan-aurora uppercase">
-                  {course.courseCode || 'COURSE NODE'}
-                </span>
                 <h1
                   id="course-detail-modal-title"
-                  className="truncate text-sm font-bold text-on-surface"
+                  className="truncate text-[15px] font-bold text-on-surface"
                 >
                   {course.title}
                 </h1>
+                {course.courseCode && (
+                  <span className="mt-0.5 block font-mono text-[10.5px] text-on-surface-variant">
+                    {course.courseCode}
+                  </span>
+                )}
               </div>
             </div>
             <button
@@ -545,14 +545,11 @@ export function SemesterSettingsModal({
         <div className="space-y-3.5">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <span className="font-mono text-[10px] tracking-widest text-cyan-aurora uppercase">
-                SEMESTER ANCHOR
-              </span>
               <h1 id="semester-modal-title" className="text-base font-bold text-on-surface">
                 学期起始日校准
               </h1>
-              <p className="mt-0.5 text-[11px] text-on-surface-variant">
-                设置第 1 周周一日期，20 周时间轨与提醒将据此同步。
+              <p className="mt-1 text-xs text-on-surface-variant">
+                设置第 1 周周一日期，课表周次与提醒自动对齐。
               </p>
             </div>
             <button
@@ -682,6 +679,7 @@ export function ImportScheduleModal({
   onImportCourses,
   onBuctImport,
 }: Readonly<ImportScheduleModalProps>) {
+  const { school } = useActiveSchool();
   const dialogRef = useNativeDialog(open, onClose);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const screenshotInputRef = useRef<HTMLInputElement>(null);
@@ -838,14 +836,11 @@ export function ImportScheduleModal({
         <div className="space-y-3.5">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <span className="font-mono text-[10px] tracking-widest text-cyan-aurora uppercase">
-                TIMETABLE INGESTION
-              </span>
               <h1 id="import-schedule-modal-title" className="text-base font-bold text-on-surface">
                 导入课程表
               </h1>
-              <p className="mt-0.5 text-[11px] text-on-surface-variant">
-                支持 JSON、CSV、XLSX 表格或教务课表截图解析预览。
+              <p className="mt-0.5 text-xs text-on-surface-variant">
+                支持教务直连、表格文件或截图 AI 识别。
               </p>
             </div>
             <button
@@ -858,8 +853,8 @@ export function ImportScheduleModal({
             </button>
           </div>
 
-          {/* Edition-Specific Official Campus Portal 1-Tap Auto Timetable Import */}
-          {IS_BUCT_EDITION ? (
+          {/* Active-School Official Campus Portal 1-Tap Auto Timetable Import */}
+          {school.portalType === 'buct' ? (
             <button
               type="button"
               data-testid="import-buct-auto-btn"
@@ -873,8 +868,8 @@ export function ImportScheduleModal({
                   <strong className="block text-xs text-on-surface">
                     北化正方教务自动导入课表
                   </strong>
-                  <span className="block truncate font-mono text-[9.5px] text-on-surface-variant">
-                    统一认证直连 / WebVPN · 自动适配北化 08:00 作息
+                  <span className="block truncate text-[10.5px] text-on-surface-variant">
+                    统一认证 / WebVPN · 自动适配北化 08:00 作息
                   </span>
                 </span>
               </span>
@@ -882,7 +877,7 @@ export function ImportScheduleModal({
                 直连 ›
               </span>
             </button>
-          ) : (
+          ) : school.portalType === 'nwpu' ? (
             <button
               type="button"
               data-testid="import-nwpu-auto-btn"
@@ -899,7 +894,7 @@ export function ImportScheduleModal({
                   <strong className="block text-xs text-on-surface">
                     西工大翱翔门户自动导入课表
                   </strong>
-                  <span className="block truncate font-mono text-[9.5px] text-on-surface-variant">
+                  <span className="block truncate text-[10.5px] text-on-surface-variant">
                     学号直连教务 · 自动适配长安 / 友谊校区作息
                   </span>
                 </span>
@@ -908,7 +903,33 @@ export function ImportScheduleModal({
                 直连 ›
               </span>
             </button>
-          )}
+          ) : school.portalType === 'wisedu' ? (
+            <button
+              type="button"
+              data-testid="import-wisedu-auto-btn"
+              disabled={importing}
+              onClick={() => {
+                onClose();
+                requestOpenWiseduLogin(school.id);
+              }}
+              className="flex w-full items-center justify-between gap-2 rounded-2xl border border-cyan-aurora/45 bg-gradient-to-r from-cyan-aurora/20 via-cyan-aurora/10 to-violet-aurora/10 px-3 py-2.5 text-left transition-colors hover:border-cyan-aurora/70 disabled:opacity-50"
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <Cpu className="h-4 w-4 shrink-0 text-cyan-aurora" />
+                <span className="min-w-0">
+                  <strong className="block text-xs text-on-surface">
+                    {school.schoolName} · EHall 一键抓取课表
+                  </strong>
+                  <span className="block truncate text-[10.5px] text-on-surface-variant">
+                    内置金智门户登录 · 自动适配冬夏作息
+                  </span>
+                </span>
+              </span>
+              <span className="shrink-0 font-mono text-[10px] font-semibold text-cyan-aurora">
+                同步 ›
+              </span>
+            </button>
+          ) : null}
 
           <div className="grid grid-cols-2 gap-2">
             <button
@@ -1282,14 +1303,11 @@ export function NotificationFeedModal({
         <div className="space-y-3.5">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <span className="font-mono text-[10px] tracking-widest text-amber-gold uppercase">
-                LIVE TELEMETRY FEED
-              </span>
               <h1 id="notification-feed-title" className="text-base font-bold text-on-surface">
-                校园动态与静音提醒
+                校园提醒日程
               </h1>
-              <p className="mt-0.5 font-mono text-[10.5px] text-on-surface-variant tabular-nums">
-                未来 20 周已排程 {feed.scheduledTotal} 条提醒节点
+              <p className="mt-0.5 font-mono text-[11px] text-on-surface-variant tabular-nums">
+                已排程 {feed.scheduledTotal} 条提醒
               </p>
             </div>
             <button

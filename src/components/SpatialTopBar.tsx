@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Contrast, Moon, ShieldCheck, Sparkles, Sun, WifiOff } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
-import { IS_BUCT_EDITION, SCHOOL_META } from '../config/schoolEdition';
+import type { SchoolManifest } from '../config/schoolRegistry';
+import { useActiveSchool } from '../hooks/useActiveSchool';
 import {
   loadPrismAppearance,
   savePrismAppearance,
@@ -18,15 +19,15 @@ export interface SpatialTopBarProps {
   readonly subtitle?: string;
 }
 
-function getRouteMeta(pathname: string): { title: string; tag: string; hint: string } {
+function getRouteMeta(pathname: string, school: SchoolManifest): { title: string; tag: string; hint: string } {
   if (pathname.startsWith('/timeline')) {
-    return { title: '今日课表', tag: 'MERIDIAN', hint: '点日期切课表 · 冲突一键挪走' };
+    return { title: '今日课表', tag: 'MERIDIAN', hint: '左右滑动切周 · 冲突一键挪走' };
   }
   if (pathname.startsWith('/campus')) {
     return {
-      title: SCHOOL_META.campusTitle,
-      tag: SCHOOL_META.shortCode,
-      hint: SCHOOL_META.campusSubtitle,
+      title: school.campusTitle,
+      tag: school.shortCode,
+      hint: school.campusSubtitle,
     };
   }
   if (pathname.startsWith('/vault')) {
@@ -45,9 +46,10 @@ export function SpatialTopBar({
 }: Readonly<SpatialTopBarProps>) {
   const { auth } = useAuraStore();
   const { pathname } = useLocation();
+  const { school, isBuct } = useActiveSchool();
   const [avatarError, setAvatarError] = useState(false);
   const [appearance, setAppearance] = useState<PrismAppearanceConfig>(() =>
-    loadPrismAppearance(IS_BUCT_EDITION),
+    loadPrismAppearance(isBuct),
   );
 
   useEffect(() => subscribePrismAppearance(setAppearance), []);
@@ -60,7 +62,7 @@ export function SpatialTopBar({
     const order: PrismBrightness[] = ['dark', 'light', 'oled'];
     const nextBrightness = order[(order.indexOf(appearance.brightness) + 1) % order.length];
     triggerSensory('tick');
-    savePrismAppearance({ ...appearance, brightness: nextBrightness }, IS_BUCT_EDITION);
+    savePrismAppearance({ ...appearance, brightness: nextBrightness }, isBuct);
   };
 
   const brightnessLabel =
@@ -73,7 +75,7 @@ export function SpatialTopBar({
   const isGuest = auth.status === 'guest';
   const isAuthed = auth.status === 'authenticated';
   const displayName = auth.user?.displayName || (isGuest ? '本地访客' : '未登录');
-  const routeMeta = getRouteMeta(pathname);
+  const routeMeta = getRouteMeta(pathname, school);
 
   const handleProfileClick = () => {
     triggerSensory('tick');

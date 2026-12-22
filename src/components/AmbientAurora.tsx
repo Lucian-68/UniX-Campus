@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { IS_BUCT_EDITION } from '../config/schoolEdition';
+import { useActiveSchool } from '../hooks/useActiveSchool';
 import {
   loadPrismAppearance,
   subscribePrismAppearance,
@@ -39,8 +39,9 @@ const LIGHT_MOOD_STYLES: Record<AuroraMood, string> = {
  * typography and floating Liquid Glass chrome stay unmistakably legible in Dark, Light, and OLED modes.
  */
 export function AmbientAurora({ mood }: Readonly<AmbientAuroraProps>) {
+  const { isBuct } = useActiveSchool();
   const [appearance, setAppearance] = useState<PrismAppearanceConfig>(() =>
-    loadPrismAppearance(IS_BUCT_EDITION),
+    loadPrismAppearance(isBuct),
   );
 
   useEffect(() => subscribePrismAppearance(setAppearance), []);

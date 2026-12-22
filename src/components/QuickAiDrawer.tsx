@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useSheetSwipeDismiss } from '../hooks/useSheetSwipeDismiss';
 import {
   getActiveEngineSummary,
   loadAiConfig,
@@ -51,6 +52,7 @@ export function QuickAiDrawer({ open, isVault = false, onClose }: Readonly<Quick
   const navigate = useNavigate();
   const reducedMotion = useReducedMotion();
   const { workspace, actions } = useAuraStore();
+  const { dragY, gripHandlers } = useSheetSwipeDismiss({ open, onClose });
   const [aiConfig, setAiConfig] = useState<AiEngineConfig>(() => loadAiConfig());
   const [messages, setMessages] = useState<QuickMessage[]>([]);
   const [input, setInput] = useState('');
@@ -263,28 +265,29 @@ export function QuickAiDrawer({ open, isVault = false, onClose }: Readonly<Quick
             role="dialog"
             aria-modal="true"
             aria-labelledby="quick-ai-drawer-title"
+            style={{ y: dragY }}
             initial={reducedMotion ? { opacity: 0 } : { y: 42, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={reducedMotion ? { opacity: 0 } : { y: 36, opacity: 0 }}
             transition={{ type: 'spring', stiffness: 380, damping: 32 }}
             className="liquid-glass-strong relative z-10 flex max-h-[78dvh] w-full max-w-[390px] flex-col overflow-hidden rounded-t-monolith border-t border-cyan-aurora/35 px-4 pt-3 pb-[max(0.85rem,env(safe-area-inset-bottom))] shadow-monolith"
           >
-            <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-white/20" />
+            <div
+              {...gripHandlers}
+              className="-mx-4 -mt-3 mb-2 cursor-grab touch-none px-4 pt-3 pb-1.5 active:cursor-grabbing"
+            >
+              <div className="mx-auto h-1 w-10 rounded-full bg-white/25" />
+            </div>
 
             {/* Header */}
             <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <Sparkles className="h-3.5 w-3.5 text-cyan-aurora" />
-                  <span className="font-mono text-[10px] tracking-[0.16em] text-cyan-aurora uppercase">
-                    {isVault ? 'VAULT CONTEXT AI' : 'MERIDIAN CONTEXT AI'}
-                  </span>
-                </div>
+              <div className="flex min-w-0 items-center gap-2">
+                <Sparkles className="h-4 w-4 shrink-0 text-cyan-aurora" />
                 <h2
                   id="quick-ai-drawer-title"
-                  className="mt-0.5 text-sm font-bold text-on-surface"
+                  className="truncate text-[15px] font-bold text-on-surface"
                 >
-                  {isVault ? '资料匣页内 AI 助手' : '课表时空 AI 助手'}
+                  {isVault ? '资料助手' : '课表助手'}
                 </h2>
               </div>
 

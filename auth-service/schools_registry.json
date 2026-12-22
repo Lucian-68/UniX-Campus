@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-20T00:00:00Z",
+  "schools": [
+    {
+      "id": "nwpu",
+      "defaultSemesterStart": "2026-09-07",
+      "campusSubtitle": "课表 · 成绩 · 考务 · 电费"
+    },
+    {
+      "id": "buct",
+      "defaultSemesterStart": "2026-08-31",
+      "campusSubtitle": "正方教务 · 北化在线作业"
+    },
+    {
+      "id": "xidian",
+      "defaultSemesterStart": "2026-09-07",
+      "campusSubtitle": "金智 EHall · 课表 · 成绩 · 考务",
+      "wisedu": {
+        "casLoginUrl": "https://ids.xidian.edu.cn/authserver/login?service=https%3A%2F%2Fehall.xidian.edu.cn%2Flogin%3Fservice%3Dhttps%3A%2F%2Fehall.xidian.edu.cn%2Fnew%2Findex.html",
+        "portalBaseUrl": "https://ehall.xidian.edu.cn",
+        "allowedHosts": ["ehall.xidian.edu.cn", "ids.xidian.edu.cn", "webvpn.xidian.edu.cn"],
+        "timetablePaths": [
+          "/jwapp/sys/wdkb/modules/xskcb/xskcb.do",
+          "/jwapp/sys/wdkb/modules/xskcb/cxxszhxqkb.do"
+        ],
+        "gradePaths": ["/jwapp/sys/cjcx/modules/cjcx/xscjcx.do"],
+        "examPaths": ["/jwapp/sys/kwgl/modules/wdksap/wdksap.do"],
+        "webVpnUrl": "https://webvpn.xidian.edu.cn/"
+      }
+    },
+    {
+      "id": "xjtu",
+      "defaultSemesterStart": "2026-09-07",
+      "campusSubtitle": "金智 EHall · 50 分钟作息 · 考务",
+      "wisedu": {
+        "casLoginUrl": "https://ehall.xjtu.edu.cn/login?service=https%3A%2F%2Fehall.xjtu.edu.cn%2Fnew%2Findex.html",
+        "portalBaseUrl": "https://ehall.xjtu.edu.cn",
+        "allowedHosts": ["ehall.xjtu.edu.cn", "login.xjtu.edu.cn", "org.xjtu.edu.cn", "webvpn.xjtu.edu.cn"],
+        "timetablePaths": [
+          "/jwapp/sys/wdkb/modules/xskcb/xskcb.do",
+          "/jwapp/sys/wdkb/modules/xskcb/cxxszhxqkb.do"
+        ],
+        "gradePaths": ["/jwapp/sys/cjcx/modules/cjcx/xscjcx.do"],
+        "examPaths": ["/jwapp/sys/kwgl/modules/wdksap/wdksap.do"],
+        "webVpnUrl": "https://webvpn.xjtu.edu.cn/"
+      }
+    },
+    {
+      "id": "generic",
+      "defaultSemesterStart": "2026-09-07",
+      "campusSubtitle": "AI 识图导课 · 自主排课工作台"
+    }
+  ]
+}

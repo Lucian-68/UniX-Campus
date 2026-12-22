@@ -222,9 +222,9 @@ function FrontProposalCard({
   const reducedMotion = useReducedMotion();
   const crossedThresholdRef = useRef(false);
   const hintControlsRef = useRef<ReturnType<typeof animate> | null>(null);
+  const [dragging, setDragging] = useState(false);
 
-  const rotateZ = useTransform(dragX, [-220, 0, 220], [-16, -1.2, 16]);
-  const rotateY = useTransform(dragX, [-220, 0, 220], [-12, 0, 12]);
+  const rotateZ = useTransform(dragX, [-220, 0, 220], [-15, -1.0, 15]);
   const confirmStampOpacity = useTransform(dragX, [24, 92], [0, 1]);
   const confirmStampScale = useTransform(dragX, [24, 92], [0.84, 1.04]);
   const dismissStampOpacity = useTransform(dragX, [-92, -24], [1, 0]);
@@ -272,17 +272,21 @@ function FrontProposalCard({
   };
 
   const handleDragEnd = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
-    const projected = info.offset.x + info.velocity.x * 0.18;
+    setDragging(false);
+    const projected = info.offset.x + info.velocity.x * 0.16;
     const currentX = dragX.get();
-    if (projected > 95 || info.offset.x > 85 || info.velocity.x > 360) {
+    if (projected > 92 || info.offset.x > 82 || info.velocity.x > 340) {
+      if (!crossedThresholdRef.current) triggerSensory('confirm');
       onThrow(proposal, 1, currentX, info.velocity.x);
-    } else if (projected < -95 || info.offset.x < -85 || info.velocity.x < -360) {
+    } else if (projected < -92 || info.offset.x < -82 || info.velocity.x < -340) {
+      if (!crossedThresholdRef.current) triggerSensory('tick');
       onThrow(proposal, -1, currentX, info.velocity.x);
     } else {
       animate(dragX, 0, {
         type: 'spring',
-        stiffness: 520,
-        damping: 32,
+        stiffness: 490,
+        damping: 35,
+        mass: 0.72,
         velocity: info.velocity.x,
       });
     }
@@ -295,29 +299,35 @@ function FrontProposalCard({
       style={{
         x: dragX,
         rotateZ,
-        rotateY,
         zIndex: 20,
         willChange: 'transform, opacity',
+        contain: 'layout style paint',
         pointerEvents: !isPresent ? 'none' : 'auto',
       }}
       drag="x"
+      dragDirectionLock
       dragMomentum={false}
       onPointerDown={() => {
         hintControlsRef.current?.stop();
+      }}
+      onDragStart={() => {
+        setDragging(true);
       }}
       onDrag={handleDrag}
       onDragEnd={handleDragEnd}
       initial={reducedMotion ? false : { scale: 0.95, opacity: 0.72, y: 18 }}
       animate={{ scale: 1, opacity: 1, y: 0 }}
-      transition={{ type: 'spring', stiffness: 440, damping: 32 }}
-      whileDrag={{ cursor: 'grabbing', scale: 1.015 }}
+      transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.76 }}
+      whileDrag={{ cursor: 'grabbing', scale: 1.012 }}
       className="kinetic-glass-strong absolute inset-x-0 top-0 flex h-[298px] w-full cursor-grab select-none touch-pan-y flex-col justify-between overflow-hidden rounded-monolith border border-specular-border-hot p-4"
     >
-      {/* Perpetual GPU specular sheen + drag-linked holographic tilt sheen */}
-      <div
-        aria-hidden="true"
-        className="specular-sweep pointer-events-none absolute inset-y-0 left-0 w-24 bg-gradient-to-r from-transparent via-white/10 to-transparent"
-      />
+      {/* Perpetual GPU specular sheen paused during drag for locked 120fps fling */}
+      {!dragging && (
+        <div
+          aria-hidden="true"
+          className="specular-sweep pointer-events-none absolute inset-y-0 left-0 w-24 bg-gradient-to-r from-transparent via-white/10 to-transparent"
+        />
+      )}
       <motion.div
         aria-hidden="true"
         style={{ x: sheenX, opacity: sheenOpacity }}

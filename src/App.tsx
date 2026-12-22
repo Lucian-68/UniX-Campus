@@ -1,38 +1,61 @@
 import { MotionConfig } from 'motion/react';
-import { memo, startTransition, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, memo, startTransition, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { AiEngineModal } from './components/AiEngineModal';
 import { AmbientAurora } from './components/AmbientAurora';
-import { AuthGateModal } from './components/AuthGateModal';
 import { BottomDock } from './components/BottomDock';
-import { BuctLoginModal } from './components/BuctLoginModal';
 import { LiquidGlassFilterDefs } from './components/LiquidGlassFilterDefs';
-import { NwpuLoginModal } from './components/NwpuLoginModal';
-import { ProfileSheet } from './components/ProfileSheet';
-import { QuickAiDrawer } from './components/QuickAiDrawer';
 import { QuickToast } from './components/QuickToast';
 import { SpatialTopBar } from './components/SpatialTopBar';
 import { SplashScreen } from './components/SplashScreen';
-import { IS_BUCT_EDITION } from './config/schoolEdition';
-import { BuctCampusPage } from './pages/BuctCampusPage';
-import { DarkroomReaderPage } from './pages/DarkroomReaderPage';
+import { useActiveSchool } from './hooks/useActiveSchool';
 import { DeckReviewPage } from './pages/DeckReviewPage';
 import { MeridianTimelinePage } from './pages/MeridianTimelinePage';
-import { NwpuCampusPage } from './pages/NwpuCampusPage';
-import { PortalAuditPage } from './pages/PortalAuditPage';
-import { WalletVaultPage } from './pages/WalletVaultPage';
 import { subscribeOpenAiSettings } from './services/aiProvider';
 import { subscribeOpenBuctLogin } from './services/buctPortal';
 import { subscribeOpenNwpuLogin } from './services/nwpuPortal';
 import { applyPrismThemeToDocument, loadPrismAppearance } from './services/prismTheme';
+import { subscribeOpenWiseduLogin } from './services/wiseduPortal';
 import { AuraStoreProvider, useAuraStore } from './state/useAuraStore';
 import type { AuroraMood } from './types/aura';
 import { notifyActiveTabChange } from './utils/navDirection';
 
+const CampusHubPage = lazy(() =>
+  import('./pages/CampusHubPage').then((m) => ({ default: m.CampusHubPage })),
+);
+const WalletVaultPage = lazy(() =>
+  import('./pages/WalletVaultPage').then((m) => ({ default: m.WalletVaultPage })),
+);
+const PortalAuditPage = lazy(() =>
+  import('./pages/PortalAuditPage').then((m) => ({ default: m.PortalAuditPage })),
+);
+const DarkroomReaderPage = lazy(() =>
+  import('./pages/DarkroomReaderPage').then((m) => ({ default: m.DarkroomReaderPage })),
+);
+const AuthGateModal = lazy(() =>
+  import('./components/AuthGateModal').then((m) => ({ default: m.AuthGateModal })),
+);
+const ProfileSheet = lazy(() =>
+  import('./components/ProfileSheet').then((m) => ({ default: m.ProfileSheet })),
+);
+const QuickAiDrawer = lazy(() =>
+  import('./components/QuickAiDrawer').then((m) => ({ default: m.QuickAiDrawer })),
+);
+const AiEngineModal = lazy(() =>
+  import('./components/AiEngineModal').then((m) => ({ default: m.AiEngineModal })),
+);
+const NwpuLoginModal = lazy(() =>
+  import('./components/NwpuLoginModal').then((m) => ({ default: m.NwpuLoginModal })),
+);
+const BuctLoginModal = lazy(() =>
+  import('./components/BuctLoginModal').then((m) => ({ default: m.BuctLoginModal })),
+);
+const WiseduLoginModal = lazy(() =>
+  import('./components/WiseduLoginModal').then((m) => ({ default: m.WiseduLoginModal })),
+);
+
 const MemoDeckReviewPage = memo(DeckReviewPage);
 const MemoMeridianTimelinePage = memo(MeridianTimelinePage);
-const MemoNwpuCampusPage = memo(NwpuCampusPage);
-const MemoBuctCampusPage = memo(BuctCampusPage);
+const MemoCampusHubPage = memo(CampusHubPage);
 const MemoWalletVaultPage = memo(WalletVaultPage);
 const MemoPortalAuditPage = memo(PortalAuditPage);
 const MemoQuickAiDrawer = memo(QuickAiDrawer);
@@ -116,7 +139,7 @@ function KeepAlivePrimaryTabs({ activeTab }: Readonly<{ activeTab: PrimaryTabPat
           isActive ? 'prism-tab-pane-active' : 'prism-tab-pane-inactive'
         }`}
       >
-        {node}
+        <Suspense fallback={null}>{node}</Suspense>
       </div>
     );
   };
@@ -125,7 +148,7 @@ function KeepAlivePrimaryTabs({ activeTab }: Readonly<{ activeTab: PrimaryTabPat
     <>
       {renderPanel('/', <MemoDeckReviewPage />)}
       {renderPanel('/timeline', <MemoMeridianTimelinePage />)}
-      {renderPanel('/campus', IS_BUCT_EDITION ? <MemoBuctCampusPage /> : <MemoNwpuCampusPage />)}
+      {renderPanel('/campus', <MemoCampusHubPage />)}
       {renderPanel('/vault', <MemoWalletVaultPage />)}
       {renderPanel('/portal', <MemoPortalAuditPage />)}
     </>
@@ -135,21 +158,32 @@ function KeepAlivePrimaryTabs({ activeTab }: Readonly<{ activeTab: PrimaryTabPat
 function AuraSpatialShell() {
   const location = useLocation();
   const { auth, workspace, actions, splashVisible, dismissSplash } = useAuraStore();
+  const { school, isBuct } = useActiveSchool();
   const [profileOpen, setProfileOpen] = useState(false);
+  const [profileMounted, setProfileMounted] = useState(false);
   const [manualAuthOpen, setManualAuthOpen] = useState(false);
   const [quickAiOpen, setQuickAiOpen] = useState(false);
+  const [quickAiMounted, setQuickAiMounted] = useState(false);
   const [aiEngineOpen, setAiEngineOpen] = useState(false);
+  const [aiEngineMounted, setAiEngineMounted] = useState(false);
   const [nwpuLoginOpen, setNwpuLoginOpen] = useState(false);
   const [buctLoginOpen, setBuctLoginOpen] = useState(false);
+  const [wiseduLoginOpen, setWiseduLoginOpen] = useState(false);
 
   const isEntered = auth.status === 'guest' || auth.status === 'authenticated';
   const isReader = location.pathname.startsWith('/reader/');
   const activePrimaryTab = resolvePrimaryTab(location.pathname);
 
-  const openProfile = useCallback(() => setProfileOpen(true), []);
+  const openProfile = useCallback(() => {
+    setProfileMounted(true);
+    setProfileOpen(true);
+  }, []);
   const closeProfile = useCallback(() => setProfileOpen(false), []);
   const openManualAuth = useCallback(() => setManualAuthOpen(true), []);
-  const openQuickAi = useCallback(() => setQuickAiOpen(true), []);
+  const openQuickAi = useCallback(() => {
+    setQuickAiMounted(true);
+    setQuickAiOpen(true);
+  }, []);
   const closeQuickAi = useCallback(() => setQuickAiOpen(false), []);
   const closeAiEngine = useCallback(() => setAiEngineOpen(false), []);
   const requestAuthFromProfile = useCallback(() => {
@@ -158,12 +192,20 @@ function AuraSpatialShell() {
   }, []);
 
   useEffect(() => {
-    applyPrismThemeToDocument(loadPrismAppearance(IS_BUCT_EDITION), IS_BUCT_EDITION);
-  }, []);
+    applyPrismThemeToDocument(loadPrismAppearance(isBuct), isBuct);
+  }, [isBuct]);
 
-  useEffect(() => subscribeOpenAiSettings(() => setAiEngineOpen(true)), []);
+  useEffect(
+    () =>
+      subscribeOpenAiSettings(() => {
+        setAiEngineMounted(true);
+        setAiEngineOpen(true);
+      }),
+    [],
+  );
   useEffect(() => subscribeOpenNwpuLogin(() => setNwpuLoginOpen(true)), []);
   useEffect(() => subscribeOpenBuctLogin(() => setBuctLoginOpen(true)), []);
+  useEffect(() => subscribeOpenWiseduLogin(() => setWiseduLoginOpen(true)), []);
 
   useEffect(() => {
     setQuickAiOpen((prev) => (prev ? false : prev));
@@ -213,29 +255,13 @@ function AuraSpatialShell() {
       <SplashScreen visible={splashVisible} onSkip={dismissSplash} />
 
       {authGateOpen && (
-        <AuthGateModal
-          open={authGateOpen}
-          canClose={auth.status !== 'anonymous'}
-          onClose={() => setManualAuthOpen(false)}
-        />
-      )}
-
-      {IS_BUCT_EDITION ? (
-        buctLoginOpen && (
-          <BuctLoginModal
-            open={buctLoginOpen}
-            onClose={() => setBuctLoginOpen(false)}
-            onAuthenticated={() => setManualAuthOpen(false)}
+        <Suspense fallback={null}>
+          <AuthGateModal
+            open={authGateOpen}
+            canClose={auth.status !== 'anonymous'}
+            onClose={() => setManualAuthOpen(false)}
           />
-        )
-      ) : (
-        nwpuLoginOpen && (
-          <NwpuLoginModal
-            open={nwpuLoginOpen}
-            onClose={() => setNwpuLoginOpen(false)}
-            onAuthenticated={() => setManualAuthOpen(false)}
-          />
-        )
+        </Suspense>
       )}
 
       {isEntered && (
@@ -261,15 +287,17 @@ function AuraSpatialShell() {
             >
               <KeepAlivePrimaryTabs activeTab={isReader ? null : activePrimaryTab} />
 
-              <Routes location={location}>
-                <Route path="/" element={null} />
-                <Route path="/timeline" element={null} />
-                <Route path="/campus" element={null} />
-                <Route path="/vault" element={null} />
-                <Route path="/portal" element={null} />
-                <Route path="/reader/:id" element={<DarkroomReaderPage />} />
-                <Route path="*" element={<Navigate to="/" replace />} />
-              </Routes>
+              <Suspense fallback={null}>
+                <Routes location={location}>
+                  <Route path="/" element={null} />
+                  <Route path="/timeline" element={null} />
+                  <Route path="/campus" element={null} />
+                  <Route path="/vault" element={null} />
+                  <Route path="/portal" element={null} />
+                  <Route path="/reader/:id" element={<DarkroomReaderPage />} />
+                  <Route path="*" element={<Navigate to="/" replace />} />
+                </Routes>
+              </Suspense>
             </main>
           </div>
 
@@ -281,23 +309,66 @@ function AuraSpatialShell() {
             />
           )}
 
-          <MemoQuickAiDrawer
-            open={quickAiOpen}
-            isVault={quickAiOpen && location.pathname.startsWith('/vault')}
-            onClose={closeQuickAi}
-          />
+          {quickAiMounted && (
+            <Suspense fallback={null}>
+              <MemoQuickAiDrawer
+                open={quickAiOpen}
+                isVault={quickAiOpen && location.pathname.startsWith('/vault')}
+                onClose={closeQuickAi}
+              />
+            </Suspense>
+          )}
 
-          <MemoAiEngineModal
-            open={aiEngineOpen}
-            onClose={closeAiEngine}
-          />
+          {aiEngineMounted && (
+            <Suspense fallback={null}>
+              <MemoAiEngineModal
+                open={aiEngineOpen}
+                onClose={closeAiEngine}
+              />
+            </Suspense>
+          )}
 
-          <ProfileSheet
-            open={profileOpen}
-            onClose={closeProfile}
-            onRequestAuth={requestAuthFromProfile}
-          />
+          {profileMounted && (
+            <Suspense fallback={null}>
+              <ProfileSheet
+                open={profileOpen}
+                onClose={closeProfile}
+                onRequestAuth={requestAuthFromProfile}
+              />
+            </Suspense>
+          )}
         </>
+      )}
+
+      {buctLoginOpen && (
+        <Suspense fallback={null}>
+          <BuctLoginModal
+            open={buctLoginOpen}
+            onClose={() => setBuctLoginOpen(false)}
+            onAuthenticated={() => setManualAuthOpen(false)}
+          />
+        </Suspense>
+      )}
+
+      {nwpuLoginOpen && (
+        <Suspense fallback={null}>
+          <NwpuLoginModal
+            open={nwpuLoginOpen}
+            onClose={() => setNwpuLoginOpen(false)}
+            onAuthenticated={() => setManualAuthOpen(false)}
+          />
+        </Suspense>
+      )}
+
+      {wiseduLoginOpen && school.portalType === 'wisedu' && (
+        <Suspense fallback={null}>
+          <WiseduLoginModal
+            open={wiseduLoginOpen}
+            school={school}
+            onClose={() => setWiseduLoginOpen(false)}
+            onSynced={() => setManualAuthOpen(false)}
+          />
+        </Suspense>
       )}
     </div>
   );

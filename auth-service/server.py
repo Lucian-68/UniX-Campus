@@ -35,13 +35,23 @@ SESSION_DAYS = int(os.environ.get("UNIX_AUTH_SESSION_DAYS", "30"))
 CODE_TTL_SECONDS = int(os.environ.get("UNIX_AUTH_CODE_TTL_SECONDS", "600"))
 CODE_COOLDOWN_SECONDS = int(os.environ.get("UNIX_AUTH_CODE_COOLDOWN_SECONDS", "60"))
 MAX_BODY_BYTES = int(os.environ.get("UNIX_AUTH_MAX_BODY_BYTES", str(1 * 1024 * 1024)))
+MAX_WORKSPACE_BYTES = int(os.environ.get("UNIX_AUTH_MAX_WORKSPACE_BYTES", str(1_572_864)))
 MAX_AVATAR_DATA_URL_BYTES = int(os.environ.get("UNIX_AUTH_MAX_AVATAR_BYTES", str(550 * 1024)))
+SCHOOL_REGISTRY_PATH = Path(
+    os.environ.get(
+        "UNIX_SCHOOL_REGISTRY_PATH",
+        str(Path(__file__).resolve().parent / "schools_registry.json"),
+    )
+)
 AVATAR_DATA_URL_RE = re.compile(r"^data:image/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/=\r\n]+$")
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+SCHOOL_ID_RE = re.compile(r"^[a-z0-9_-]{2,32}$")
 COOKIE_SECURE = os.environ.get("UNIX_AUTH_COOKIE_SECURE", "true").lower() == "true"
 MAX_CODE_ATTEMPTS = int(os.environ.get("UNIX_AUTH_MAX_CODE_ATTEMPTS", "5"))
 SEND_CODE_IP_LIMIT = int(os.environ.get("UNIX_AUTH_SEND_CODE_IP_LIMIT", "10"))
 SEND_CODE_IP_WINDOW = int(os.environ.get("UNIX_AUTH_SEND_CODE_IP_WINDOW", "3600"))
+LOGIN_FAIL_LIMIT = int(os.environ.get("UNIX_AUTH_LOGIN_FAIL_LIMIT", "10"))
+LOGIN_FAIL_WINDOW = int(os.environ.get("UNIX_AUTH_LOGIN_FAIL_WINDOW", "900"))
 ALLOWED_ORIGINS = {
     value.strip().rstrip("/")
     for value in os.environ.get("UNIX_AUTH_ALLOWED_ORIGINS", "").split(",")
@@ -49,6 +59,8 @@ ALLOWED_ORIGINS = {
 }
 _send_code_attempts: dict[str, list[int]] = {}
 _send_code_lock = threading.Lock()
+_login_failures: dict[str, list[int]] = {}
+_login_lock = threading.Lock()
 
 
 def required_secret() -> bytes:
@@ -80,10 +92,18 @@ def init_db() -> None:
                 password_hash TEXT NOT NULL,
                 display_name TEXT NOT NULL,
                 school TEXT NOT NULL DEFAULT '',
+                school_id TEXT NOT NULL DEFAULT 'nwpu',
                 major TEXT NOT NULL DEFAULT '',
                 avatar_data_url TEXT NOT NULL DEFAULT '',
                 signature TEXT NOT NULL DEFAULT '',
                 created_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS workspace_snapshots (
+                user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                revision INTEGER NOT NULL DEFAULT 1,
+                checksum TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
             );
             CREATE TABLE IF NOT EXISTS verification_codes (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -114,6 +134,8 @@ def init_db() -> None:
             db.execute("ALTER TABLE users ADD COLUMN avatar_data_url TEXT NOT NULL DEFAULT ''")
         if "signature" not in user_columns:
             db.execute("ALTER TABLE users ADD COLUMN signature TEXT NOT NULL DEFAULT ''")
+        if "school_id" not in user_columns:
+            db.execute("ALTER TABLE users ADD COLUMN school_id TEXT NOT NULL DEFAULT 'nwpu'")
 
 
 def normalize_email(value: Any) -> str:
@@ -153,14 +175,64 @@ def code_hash(code: str) -> str:
 
 
 def user_payload(row: sqlite3.Row) -> dict[str, Any]:
+    school_id = row["school_id"] if "school_id" in row.keys() and row["school_id"] else "nwpu"
     return {
         "id": row["id"],
         "email": row["email"],
         "displayName": row["display_name"],
         "school": row["school"],
+        "schoolId": school_id,
         "major": row["major"],
         "avatarDataUrl": row["avatar_data_url"] or "",
         "signature": row["signature"] or "",
+    }
+
+
+def normalize_school_id(value: Any, fallback: str = "nwpu") -> str:
+    raw = str(value or "").strip().lower()
+    if not raw:
+        return fallback
+    if not SCHOOL_ID_RE.fullmatch(raw):
+        raise ValueError("无效的高校标识")
+    return raw
+
+
+def validate_workspace_payload(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError("工作区数据结构无效")
+    for list_key in ("courses", "materials", "folders", "tasks"):
+        if not isinstance(value.get(list_key), list):
+            raise ValueError(f"工作区缺少有效的 {list_key} 列表")
+    if not isinstance(value.get("semesterStart"), str):
+        raise ValueError("工作区缺少有效的开学日期")
+    if not isinstance(value.get("notificationOn"), bool):
+        raise ValueError("工作区提醒配置无效")
+    sanitized: dict[str, Any] = {
+        "courses": value["courses"],
+        "materials": value["materials"],
+        "folders": value["folders"],
+        "tasks": value["tasks"],
+        "semesterStart": value["semesterStart"][:32],
+        "notificationOn": value["notificationOn"],
+    }
+    if "schoolId" in value and value["schoolId"] is not None:
+        sanitized["schoolId"] = normalize_school_id(value["schoolId"])
+    return sanitized
+
+
+def snapshot_payload(row: sqlite3.Row | None) -> dict[str, Any]:
+    if not row:
+        return {
+            "revision": 0,
+            "checksum": "",
+            "updatedAt": 0,
+            "workspace": None,
+        }
+    return {
+        "revision": int(row["revision"]),
+        "checksum": str(row["checksum"]),
+        "updatedAt": int(row["updated_at"]),
+        "workspace": json.loads(row["payload_json"]),
     }
 
 
@@ -225,6 +297,7 @@ def create_session(db: sqlite3.Connection, user_id: int) -> str:
     token_hash = hashlib.sha256(raw.encode()).hexdigest()
     created = now()
     db.execute("DELETE FROM sessions WHERE expires_at <= ?", (created,))
+    db.execute("DELETE FROM verification_codes WHERE expires_at <= ?", (created - 86400,))
     db.execute(
         "INSERT INTO sessions(token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
         (token_hash, user_id, created, created + SESSION_DAYS * 86400),
@@ -244,27 +317,38 @@ def user_for_token(db: sqlite3.Connection, token: str | None) -> sqlite3.Row | N
 
 
 class AuthHandler(BaseHTTPRequestHandler):
-    server_version = "UniXAuth/0.1"
+    server_version = "UniXAuth/1.1"
 
     def log_message(self, format: str, *args: Any) -> None:
         # Do not log email addresses, cookies, or request bodies.
         super().log_message("%s", format % args)
 
-    def send_json(self, status: int, payload: dict[str, Any], cookies: list[str] | None = None) -> None:
+    def send_json(
+        self,
+        status: int,
+        payload: dict[str, Any],
+        cookies: list[str] | None = None,
+        extra_headers: dict[str, str] | None = None,
+    ) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
+        cache_control = (extra_headers or {}).get("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache_control)
         self.send_header("Content-Length", str(len(body)))
+        if extra_headers:
+            for key, val in extra_headers.items():
+                if key.lower() != "cache-control":
+                    self.send_header(key, val)
         if cookies:
             for cookie in cookies:
                 self.send_header("Set-Cookie", cookie)
         self.end_headers()
         self.wfile.write(body)
 
-    def read_json(self) -> dict[str, Any]:
+    def read_json(self, max_bytes: int = MAX_BODY_BYTES) -> dict[str, Any]:
         length = int(self.headers.get("Content-Length", "0"))
-        if length <= 0 or length > MAX_BODY_BYTES:
+        if length <= 0 or length > max_bytes:
             raise ValueError("请求内容无效")
         try:
             value = json.loads(self.rfile.read(length))
@@ -273,6 +357,37 @@ class AuthHandler(BaseHTTPRequestHandler):
         if not isinstance(value, dict):
             raise ValueError("请求内容无效")
         return value
+
+    def client_ip(self) -> str:
+        return self.headers.get("X-Real-IP") or self.client_address[0]
+
+    def login_is_throttled(self, email: str) -> bool:
+        key = f"{self.client_ip()}|{email}"
+        current = now()
+        with _login_lock:
+            stamps = [t for t in _login_failures.get(key, []) if current - t < LOGIN_FAIL_WINDOW]
+            if stamps:
+                _login_failures[key] = stamps
+            else:
+                _login_failures.pop(key, None)
+            return len(stamps) >= LOGIN_FAIL_LIMIT
+
+    def record_login_failure(self, email: str) -> None:
+        key = f"{self.client_ip()}|{email}"
+        current = now()
+        with _login_lock:
+            stamps = [t for t in _login_failures.get(key, []) if current - t < LOGIN_FAIL_WINDOW]
+            stamps.append(current)
+            _login_failures[key] = stamps
+            if len(_login_failures) > 4096:
+                for k, v in list(_login_failures.items()):
+                    if not v or current - v[-1] >= LOGIN_FAIL_WINDOW:
+                        _login_failures.pop(k, None)
+
+    def clear_login_failures(self, email: str) -> None:
+        key = f"{self.client_ip()}|{email}"
+        with _login_lock:
+            _login_failures.pop(key, None)
 
     def cookies(self) -> SimpleCookie[str]:
         parsed: SimpleCookie[str] = SimpleCookie()
@@ -310,13 +425,19 @@ class AuthHandler(BaseHTTPRequestHandler):
         self.send_response(HTTPStatus.NO_CONTENT)
         self.send_header("Access-Control-Allow-Origin", "same-origin")
         self.send_header("Access-Control-Allow-Credentials", "true")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, If-None-Match")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, OPTIONS")
         self.end_headers()
 
     def do_GET(self) -> None:
         if self.path == "/health":
-            self.send_json(HTTPStatus.OK, {"status": "ok"})
+            self.send_json(HTTPStatus.OK, {"status": "ok", "version": "1.1"})
+            return
+        if self.path == "/api/v1/schools/registry":
+            self.get_school_registry()
+            return
+        if self.path == "/api/v1/workspace":
+            self.get_workspace()
             return
         if self.path != "/api/v1/auth/me":
             self.send_json(HTTPStatus.NOT_FOUND, {"code": "NOT_FOUND", "message": "未找到接口"})
@@ -329,6 +450,112 @@ class AuthHandler(BaseHTTPRequestHandler):
             return
         self.send_json(HTTPStatus.OK, {"user": user_payload(row)})
 
+    def get_school_registry(self) -> None:
+        if not SCHOOL_REGISTRY_PATH.is_file():
+            self.send_json(HTTPStatus.NOT_FOUND, {"code": "REGISTRY_MISSING", "message": "学校配置表尚未初始化"})
+            return
+        raw_bytes = SCHOOL_REGISTRY_PATH.read_bytes()
+        etag = f'"{hashlib.sha256(raw_bytes).hexdigest()[:24]}"'
+        if self.headers.get("If-None-Match", "").strip() == etag:
+            self.send_response(HTTPStatus.NOT_MODIFIED)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "public, max-age=300")
+            self.end_headers()
+            return
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "public, max-age=300")
+        self.send_header("ETag", etag)
+        self.send_header("Content-Length", str(len(raw_bytes)))
+        self.end_headers()
+        self.wfile.write(raw_bytes)
+
+    def get_workspace(self) -> None:
+        with db_connect() as db:
+            cookie = self.cookies().get("unix_auth")
+            user = user_for_token(db, cookie.value if cookie else None)
+            if not user:
+                self.send_json(HTTPStatus.UNAUTHORIZED, {"code": "UNAUTHENTICATED", "message": "请先登录"})
+                return
+            snap = db.execute(
+                "SELECT * FROM workspace_snapshots WHERE user_id = ?",
+                (user["id"],),
+            ).fetchone()
+        payload = snapshot_payload(snap)
+        etag = f'"ws-{payload["revision"]}-{payload["checksum"][:16]}"'
+        if self.headers.get("If-None-Match", "").strip() == etag:
+            self.send_response(HTTPStatus.NOT_MODIFIED)
+            self.send_header("ETag", etag)
+            self.end_headers()
+            return
+        self.send_json(HTTPStatus.OK, payload, extra_headers={"ETag": etag})
+
+    def do_PUT(self) -> None:
+        if not self.trusted_write_origin():
+            self.send_json(HTTPStatus.FORBIDDEN, {"code": "ORIGIN_NOT_ALLOWED", "message": "请求来源不受信任"})
+            return
+        if self.path != "/api/v1/workspace":
+            self.send_json(HTTPStatus.NOT_FOUND, {"code": "NOT_FOUND", "message": "未找到接口"})
+            return
+        try:
+            body = self.read_json(MAX_WORKSPACE_BYTES)
+            base_revision = body.get("baseRevision")
+            if not isinstance(base_revision, int) or isinstance(base_revision, bool) or base_revision < 0:
+                raise ValueError("baseRevision 必须为非负整数")
+            workspace = validate_workspace_payload(body.get("workspace"))
+            canonical = json.dumps(workspace, ensure_ascii=False, separators=(",", ":"))
+            if len(canonical.encode("utf-8")) > MAX_WORKSPACE_BYTES:
+                raise ValueError("工作区数据体积超过 1.5 MB 上限")
+            checksum = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        except ValueError as error:
+            self.send_json(HTTPStatus.BAD_REQUEST, {"code": "INVALID_WORKSPACE", "message": str(error)})
+            return
+
+        with db_connect() as db:
+            cookie = self.cookies().get("unix_auth")
+            user = user_for_token(db, cookie.value if cookie else None)
+            if not user:
+                self.send_json(HTTPStatus.UNAUTHORIZED, {"code": "UNAUTHENTICATED", "message": "请先登录"})
+                return
+            db.execute("BEGIN IMMEDIATE")
+            current = db.execute(
+                "SELECT * FROM workspace_snapshots WHERE user_id = ?",
+                (user["id"],),
+            ).fetchone()
+            current_rev = int(current["revision"]) if current else 0
+            if base_revision != current_rev:
+                db.rollback()
+                self.send_json(
+                    HTTPStatus.CONFLICT,
+                    {
+                        "code": "WORKSPACE_CONFLICT",
+                        "message": "云端存在更新版本，请选择合并或覆盖",
+                        "serverSnapshot": snapshot_payload(current),
+                    },
+                )
+                return
+            next_rev = current_rev + 1
+            updated_at = now()
+            db.execute(
+                """
+                INSERT INTO workspace_snapshots(user_id, revision, checksum, payload_json, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    revision = excluded.revision,
+                    checksum = excluded.checksum,
+                    payload_json = excluded.payload_json,
+                    updated_at = excluded.updated_at
+                """,
+                (user["id"], next_rev, checksum, canonical, updated_at),
+            )
+            saved = db.execute(
+                "SELECT * FROM workspace_snapshots WHERE user_id = ?",
+                (user["id"],),
+            ).fetchone()
+        payload = snapshot_payload(saved)
+        etag = f'"ws-{payload["revision"]}-{payload["checksum"][:16]}"'
+        self.send_json(HTTPStatus.OK, payload, extra_headers={"ETag": etag})
+
     def do_PATCH(self) -> None:
         if not self.trusted_write_origin():
             self.send_json(HTTPStatus.FORBIDDEN, {"code": "ORIGIN_NOT_ALLOWED", "message": "请求来源不受信任"})
@@ -340,6 +567,7 @@ class AuthHandler(BaseHTTPRequestHandler):
             payload = self.read_json()
             display_name = str(payload.get("displayName", "")).strip()
             school = str(payload.get("school", "")).strip()
+            school_id = normalize_school_id(payload.get("schoolId"), fallback="") if "schoolId" in payload else None
             major = str(payload.get("major", "")).strip()
             avatar_data_url = normalize_avatar(payload.get("avatarDataUrl"))
             signature = normalize_signature(payload.get("signature"))
@@ -354,9 +582,10 @@ class AuthHandler(BaseHTTPRequestHandler):
             if not row:
                 self.send_json(HTTPStatus.UNAUTHORIZED, {"code": "UNAUTHENTICATED", "message": "请先登录"})
                 return
+            final_school_id = school_id or (row["school_id"] if "school_id" in row.keys() and row["school_id"] else "nwpu")
             db.execute(
-                "UPDATE users SET display_name = ?, school = ?, major = ?, avatar_data_url = ?, signature = ? WHERE id = ?",
-                (display_name, school[:120], major[:120], avatar_data_url, signature, row["id"]),
+                "UPDATE users SET display_name = ?, school = ?, school_id = ?, major = ?, avatar_data_url = ?, signature = ? WHERE id = ?",
+                (display_name, school[:120], final_school_id, major[:120], avatar_data_url, signature, row["id"]),
             )
             updated = db.execute("SELECT * FROM users WHERE id = ?", (row["id"],)).fetchone()
         self.send_json(HTTPStatus.OK, {"user": user_payload(updated)})
@@ -471,11 +700,19 @@ class AuthHandler(BaseHTTPRequestHandler):
         except ValueError as error:
             self.send_json(HTTPStatus.BAD_REQUEST, {"code": "INVALID_REQUEST", "message": str(error)})
             return
+        if self.login_is_throttled(email):
+            self.send_json(
+                HTTPStatus.TOO_MANY_REQUESTS,
+                {"code": "LOGIN_THROTTLED", "message": "密码连续错误次数过多，请 15 分钟后再试"},
+            )
+            return
         with db_connect() as db:
             row = db.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
             if not row or not verify_password(password, row["password_hash"]):
+                self.record_login_failure(email)
                 self.send_json(HTTPStatus.UNAUTHORIZED, {"code": "INVALID_CREDENTIALS", "message": "邮箱或密码不正确"})
                 return
+            self.clear_login_failures(email)
             token = create_session(db, row["id"])
         self.send_json(HTTPStatus.OK, {"user": user_payload(row)}, [self.session_cookie(token, SESSION_DAYS * 86400)])
 

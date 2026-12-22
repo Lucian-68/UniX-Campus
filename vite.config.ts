@@ -5,6 +5,30 @@ export default defineConfig({
   plugins: [react()],
   build: {
     cssTarget: ["chrome110", "safari16"],
+    rollupOptions: {
+      output: {
+        manualChunks(rawId) {
+          const id = rawId.replace(/\\/g, "/");
+          if (!id.includes("node_modules")) return undefined;
+          if (id.includes("react-dom") || id.includes("react-router") || id.includes("/react/") || id.includes("scheduler")) {
+            return "vendor-react";
+          }
+          if (id.includes("motion") || id.includes("framer-motion")) {
+            return "vendor-motion";
+          }
+          if (id.includes("lucide-react")) {
+            return "vendor-icons";
+          }
+          if (id.includes("read-excel-file") || id.includes("fflate")) {
+            return "vendor-excel";
+          }
+          if (id.includes("@capacitor")) {
+            return "vendor-capacitor";
+          }
+          return undefined;
+        },
+      },
+    },
   },
   server: {
     host: "127.0.0.1",

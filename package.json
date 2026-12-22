@@ -1,8 +1,8 @@
 {
   "name": "unix-campus-workbench",
   "private": true,
-  "version": "1.0.0",
-  "description": "UniX — Real-time GLSL Liquid Glass × AI Spatial Campus Workbench (NWPU & BUCT)",
+  "version": "1.1.0",
+  "description": "UniX — Real-time GLSL Liquid Glass × AI Multi-School Campus Workbench (NWPU / BUCT / Xidian / XJTU)",
   "author": "moming-Q <https://github.com/moming-Q>",
   "license": "GPL-3.0-or-later",
   "homepage": "https://github.com/moming-Q/UniX-Campus",

@@ -33,6 +33,19 @@
             android:name="com.google.firebase.messaging.default_notification_color"
             android:resource="@color/cyan_aurora" />
 
+        <receiver
+            android:name=".widget.UniXTimetableWidgetProvider"
+            android:label="@string/unix_widget_label"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.zhixiaoyuan.stage3.ACTION_WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/unix_timetable_widget_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

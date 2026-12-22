@@ -86,11 +86,8 @@ export function FolderNameModal({
                   <FolderPlus className="h-4 w-4" />
                 </span>
                 <div>
-                  <span className="block font-mono text-[10px] tracking-widest text-on-surface-variant uppercase">
-                    VAULT DIRECTORY
-                  </span>
-                  <h2 id="folder-name-modal-title" className="text-sm font-bold text-on-surface">
-                    {mode === 'create' ? '新建资料文件夹' : '重命名文件夹'}
+                  <h2 id="folder-name-modal-title" className="text-[15px] font-bold text-on-surface">
+                    {mode === 'create' ? '新建文件夹' : '重命名文件夹'}
                   </h2>
                 </div>
               </div>
@@ -353,15 +350,17 @@ export function MaterialActionModal({
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <span className="font-mono text-[10px] tracking-widest text-cyan-aurora uppercase">
-                  {folio.courseCode} · 卷宗整理
-                </span>
                 <h2
                   id="material-action-modal-title"
-                  className="mt-0.5 truncate text-sm font-bold text-on-surface"
+                  className="truncate text-[15px] font-bold text-on-surface"
                 >
                   {folio.fileName}
                 </h2>
+                {folio.courseCode && (
+                  <span className="mt-0.5 block font-mono text-[10.5px] text-on-surface-variant">
+                    {folio.courseCode}
+                  </span>
+                )}
               </div>
               <button
                 type="button"

@@ -219,10 +219,12 @@ export function DarkroomPaperSheet({
         }}
         className="relative z-10 flex-1 overflow-hidden rounded-3xl bg-ivory-sheet px-4 pt-3.5 pb-24 text-ivory-ink shadow-monolith"
       >
-        <div className="flex items-center justify-between font-mono text-[9.5px] tracking-wider text-on-surface-muted uppercase">
-          <span>{folio.archiveCode}</span>
-          <span>{folio.department}</span>
-        </div>
+        {(folio.archiveCode || folio.department) && (
+          <div className="flex items-center justify-between text-[11px] text-ivory-ink/55">
+            <span className="truncate">{folio.department || folio.courseCode}</span>
+            <span className="shrink-0 font-mono text-[10px]">{folio.highlightPage}</span>
+          </div>
+        )}
 
         <h1 className="mt-1.5 text-base font-bold leading-snug text-ivory-ink">
           {folio.documentTitle}
