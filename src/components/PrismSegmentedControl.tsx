@@ -460,11 +460,11 @@ export function PrismSegmentedControl<T extends string>({
       if (typeof window.requestIdleCallback === 'function') {
         idleId = window.requestIdleCallback(() => {
           void runBake();
-        }, { timeout: 500 });
+        }, { timeout: 600 });
       } else {
         void runBake();
       }
-    }, 120);
+    }, 280);
 
     return () => {
       cancelled = true;

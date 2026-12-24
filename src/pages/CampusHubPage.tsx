@@ -139,7 +139,7 @@ function WiseduCampusSection({ school }: Readonly<{ school: SchoolManifest }>) {
       className="mx-auto w-full max-w-[390px] space-y-3.5 px-4 pb-32 pt-1"
     >
       {/* Hero Status Card */}
-      <section className="liquid-glass-strong relative overflow-hidden rounded-[26px] p-4 shadow-monolith">
+      <section className="kinetic-glass-strong relative overflow-hidden rounded-[26px] p-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-cyan-aurora/40 bg-cyan-aurora/15 text-cyan-aurora">
@@ -204,7 +204,7 @@ function WiseduCampusSection({ school }: Readonly<{ school: SchoolManifest }>) {
 
       {/* 2x2 Bento Metrics */}
       <section className="grid grid-cols-2 gap-2.5">
-        <div className="liquid-glass rounded-[22px] p-3.5">
+        <div className="prism-surface-card rounded-[22px] p-3.5">
           <div className="flex items-center justify-between text-xs text-on-surface-variant">
             <span>学期课程</span>
             <BookOpen className="h-3.5 w-3.5 text-cyan-aurora" />
@@ -213,7 +213,7 @@ function WiseduCampusSection({ school }: Readonly<{ school: SchoolManifest }>) {
           <p className="mt-0.5 text-[11px] text-on-surface-muted">{activeBell.slots.length} 节制排课</p>
         </div>
 
-        <div className="liquid-glass rounded-[22px] p-3.5">
+        <div className="prism-surface-card rounded-[22px] p-3.5">
           <div className="flex items-center justify-between text-xs text-on-surface-variant">
             <span>加权 GPA</span>
             <Award className="h-3.5 w-3.5 text-amber-gold" />
@@ -228,7 +228,7 @@ function WiseduCampusSection({ school }: Readonly<{ school: SchoolManifest }>) {
       </section>
 
       {/* Grades / Exams Switcher Panel */}
-      <section className="liquid-glass rounded-[24px] p-4">
+      <section className="prism-surface-card rounded-[24px] p-4">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-on-surface">教务档案</h3>
           <div className="grid grid-cols-2 gap-1 rounded-full border border-white/10 bg-surface/65 p-0.5 text-[11px]">
@@ -342,7 +342,7 @@ function WiseduCampusSection({ school }: Readonly<{ school: SchoolManifest }>) {
 
       {/* Official Campus Quick Links */}
       {school.quickLinks.length > 0 && (
-        <section className="liquid-glass rounded-[24px] p-4">
+        <section className="prism-surface-card rounded-[24px] p-4">
           <h3 className="text-sm font-semibold text-on-surface">官方校园直达</h3>
           <div className="mt-3 grid grid-cols-2 gap-2">
             {school.quickLinks.map((link) => (
@@ -409,7 +409,7 @@ function GenericCampusSection({ school }: Readonly<{ school: SchoolManifest }>) 
       data-testid="generic-campus-section"
       className="mx-auto w-full max-w-[390px] space-y-3.5 px-4 pb-32 pt-1"
     >
-      <section className="liquid-glass-strong rounded-[26px] p-4 shadow-monolith">
+      <section className="kinetic-glass-strong rounded-[26px] p-4">
         <div className="flex items-center gap-3">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-emerald-aurora/40 bg-emerald-aurora/15 text-emerald-aurora">
             <Compass className="h-5 w-5" />
@@ -446,7 +446,7 @@ function GenericCampusSection({ school }: Readonly<{ school: SchoolManifest }>) 
         </div>
       </section>
 
-      <section className="liquid-glass rounded-[24px] p-4">
+      <section className="prism-surface-card rounded-[24px] p-4">
         <h3 className="text-sm font-semibold text-on-surface">已原生适配高校</h3>
         <div className="mt-3 space-y-2">
           {allSchools

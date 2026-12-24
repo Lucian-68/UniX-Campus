@@ -200,7 +200,7 @@ export function TaskLedgerPanel({
         data-testid="task-ledger-toggle"
         aria-expanded={expanded}
         onClick={() => setExpanded((v) => !v)}
-        className="liquid-glass flex w-full items-center justify-between gap-2 rounded-2xl border border-white/12 px-3.5 py-2.5 text-left shadow-monolith transition-colors hover:border-cyan-aurora/40"
+        className="prism-surface-card flex w-full items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-left transition-colors hover:border-cyan-aurora/35"
       >
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border border-cyan-aurora/35 bg-cyan-aurora/12 text-cyan-aurora">
@@ -233,7 +233,7 @@ export function TaskLedgerPanel({
             transition={{ duration: 0.22 }}
             className="overflow-hidden"
           >
-            <div className="liquid-glass mt-2 rounded-2xl border border-white/12 p-3 shadow-monolith">
+            <div className="prism-surface-card mt-2 rounded-2xl p-3">
               <div
                 role="tablist"
                 aria-label="待办事项状态"

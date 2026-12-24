@@ -1235,6 +1235,8 @@ export interface AuraWorkspaceContext {
   folders: MaterialFolder[];
   tasks: Task[];
   proposals: ReviewProposal[];
+  totalInitialProposals: number;
+  resolvedCount: number;
   days: TimelineDay[];
   folios: FolioItem[];
   reconcileDiffs: ReconcileDiffNode[];
@@ -3024,6 +3026,11 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
       folders,
       tasks,
       proposals: meta.proposals,
+      totalInitialProposals: Math.max(
+        meta.totalInitialProposals,
+        meta.resolvedCount + meta.proposals.length,
+      ),
+      resolvedCount: meta.resolvedCount,
       days,
       folios,
       reconcileDiffs: meta.reconcileDiffs,
@@ -3052,6 +3059,8 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
       meta.activeFolioId,
       meta.proposals,
       meta.reconcileDiffs,
+      meta.resolvedCount,
+      meta.totalInitialProposals,
       notificationOn,
       permission,
       semesterStart,

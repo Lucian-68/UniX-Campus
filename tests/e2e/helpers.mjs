@@ -209,11 +209,23 @@ export async function installApiMocks(context, initialOverrides = {}) {
   // Statuses intentionally returned by our mock backend so Chromium's resource-load console notice is ignored.
   const expectedHttpStatuses = new Set([401]);
 
+  const corsHeadersFor = (route) => {
+    const origin = route.request().headers()['origin'];
+    return origin
+      ? {
+          'access-control-allow-origin': origin,
+          'access-control-allow-credentials': 'true',
+          vary: 'Origin',
+        }
+      : {};
+  };
+
   const json = (route, status, body) => {
     if (status >= 400) expectedHttpStatuses.add(status);
     return route.fulfill({
       status,
       contentType: 'application/json; charset=utf-8',
+      headers: corsHeadersFor(route),
       body: JSON.stringify(body),
     });
   };
@@ -470,6 +482,14 @@ export async function installApiMocks(context, initialOverrides = {}) {
             : []),
         ],
         warnings: [],
+      });
+    }
+
+    if (pathname.endsWith('/api/v1/schools/registry') && method === 'GET') {
+      return route.fulfill({
+        status: 304,
+        headers: corsHeadersFor(route),
+        body: '',
       });
     }
 

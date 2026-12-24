@@ -1,4 +1,3 @@
-import { motion } from 'motion/react';
 import {
   AlertTriangle,
   BookOpen,
@@ -10,7 +9,7 @@ import {
   Wand2,
   Wind,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { parseClockMinutes } from '../state/useAuraStore';
 import type { TimelineNode } from '../types/aura';
@@ -27,33 +26,33 @@ export interface MeridianSpineProps {
 
 const NODE_ACCENT: Record<TimelineNode['tone'], { dot: string; badge: string; border: string }> = {
   cyan: {
-    dot: 'bg-cyan-aurora shadow-glow-cyan',
-    badge: 'text-cyan-aurora border-cyan-aurora/35 bg-cyan-aurora/10',
+    dot: 'bg-cyan-aurora',
+    badge: 'text-cyan-aurora border-cyan-aurora/30 bg-cyan-aurora/10',
     border: 'border-cyan-aurora/20',
   },
   emerald: {
-    dot: 'bg-emerald-aurora shadow-glow-emerald',
-    badge: 'text-emerald-aurora border-emerald-aurora/40 bg-emerald-aurora/12',
-    border: 'border-emerald-aurora/25',
+    dot: 'bg-emerald-aurora',
+    badge: 'text-emerald-aurora border-emerald-aurora/35 bg-emerald-aurora/10',
+    border: 'border-emerald-aurora/20',
   },
   amber: {
-    dot: 'bg-secondary shadow-glow-amber',
-    badge: 'text-amber-gold border-secondary/35 bg-secondary/12',
-    border: 'border-secondary/25',
+    dot: 'bg-secondary',
+    badge: 'text-amber-gold border-secondary/30 bg-secondary/10',
+    border: 'border-secondary/20',
   },
   violet: {
     dot: 'bg-violet-aurora',
-    badge: 'text-violet-aurora border-violet-aurora/35 bg-violet-aurora/12',
+    badge: 'text-violet-aurora border-violet-aurora/30 bg-violet-aurora/10',
     border: 'border-violet-aurora/20',
   },
   crimson: {
-    dot: 'bg-primary shadow-glow-crimson',
-    badge: 'text-primary border-primary/35 bg-primary/12',
-    border: 'border-primary/25',
+    dot: 'bg-primary',
+    badge: 'text-primary border-primary/30 bg-primary/10',
+    border: 'border-primary/20',
   },
 };
 
-export function MeridianSpine({
+export const MeridianSpine = memo(function MeridianSpine({
   dayId,
   nodes,
   onHealConflict,
@@ -64,7 +63,11 @@ export function MeridianSpine({
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    const timer = window.setInterval(() => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        setNow(new Date());
+      }
+    }, 60_000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -80,12 +83,12 @@ export function MeridianSpine({
 
   return (
     <div data-testid="meridian-spine" className="relative pl-12 pt-3 pb-4">
-      {/* Continuous glowing fiber-optic meridian spine */}
+      {/* Clean Apple HIG meridian spine */}
       <div
         aria-hidden="true"
-        className="absolute top-3 bottom-4 left-[42px] w-[2px] overflow-hidden rounded-full bg-gradient-to-b from-cyan-aurora via-emerald-aurora to-cyan-aurora/25 shadow-glow-cyan"
+        className="absolute top-3 bottom-4 left-[42px] w-[1.5px] overflow-hidden rounded-full bg-gradient-to-b from-cyan-aurora/70 via-emerald-aurora/60 to-cyan-aurora/15"
       >
-        <div className="photon-beam h-10 w-full rounded-full bg-gradient-to-b from-transparent via-white to-transparent" />
+        <div className="photon-beam h-10 w-full rounded-full bg-gradient-to-b from-transparent via-white/75 to-transparent" />
       </div>
 
       {nodes.length === 0 ? (
@@ -148,13 +151,12 @@ export function MeridianSpine({
                     <span className="absolute -left-[48px] font-mono text-[11px] font-bold text-emerald-aurora tabular-nums">
                       {nowLabel}
                     </span>
-                    <motion.span
-                      animate={{ scale: [1, 1.8, 1], opacity: [0.6, 0, 0.6] }}
-                      transition={{ duration: 2.2, repeat: Infinity }}
-                      className="absolute -left-[13px] h-4 w-4 rounded-full border border-emerald-aurora"
+                    <span
+                      aria-hidden="true"
+                      className="portal-pulse-ring absolute -left-[13px] h-4 w-4 rounded-full border border-emerald-aurora/70"
                     />
-                    <span className="absolute -left-[11px] h-3 w-3 rounded-full bg-emerald-aurora shadow-glow-emerald" />
-                    <span className="rounded-full bg-emerald-aurora px-2.5 py-0.5 font-mono text-[10px] font-bold text-on-secondary shadow-glow-emerald">
+                    <span className="absolute -left-[11px] h-3 w-3 rounded-full bg-emerald-aurora" />
+                    <span className="rounded-full bg-emerald-aurora px-2.5 py-0.5 font-mono text-[10px] font-bold text-on-secondary">
                       NOW {nowLabel}
                     </span>
                     <span className="h-[1px] flex-1 bg-gradient-to-r from-emerald-aurora/80 to-transparent" />
@@ -299,20 +301,19 @@ export function MeridianSpine({
               <span className="absolute -left-[48px] font-mono text-[11px] font-bold text-emerald-aurora tabular-nums">
                 {nowLabel}
               </span>
-              <motion.span
-                animate={{ scale: [1, 1.8, 1], opacity: [0.6, 0, 0.6] }}
-                transition={{ duration: 2.2, repeat: Infinity }}
-                className="absolute -left-[13px] h-4 w-4 rounded-full border border-emerald-aurora"
+              <span
+                aria-hidden="true"
+                className="portal-pulse-ring absolute -left-[13px] h-4 w-4 rounded-full border border-emerald-aurora/70"
               />
-              <span className="absolute -left-[11px] h-3 w-3 rounded-full bg-emerald-aurora shadow-glow-emerald" />
-              <span className="rounded-full bg-emerald-aurora px-2.5 py-0.5 font-mono text-[10px] font-bold text-on-secondary shadow-glow-emerald">
+              <span className="absolute -left-[11px] h-3 w-3 rounded-full bg-emerald-aurora" />
+              <span className="rounded-full bg-emerald-aurora px-2.5 py-0.5 font-mono text-[10px] font-bold text-on-secondary">
                 NOW {nowLabel}
               </span>
-              <span className="h-[1px] flex-1 bg-gradient-to-r from-emerald-aurora/80 to-transparent" />
+              <span className="h-[1px] flex-1 bg-gradient-to-r from-emerald-aurora/60 to-transparent" />
             </div>
           )}
         </>
       )}
     </div>
   );
-}
+});

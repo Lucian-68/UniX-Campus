@@ -13,24 +13,24 @@ export interface AmbientAuroraProps {
 
 const DARK_MOOD_STYLES: Record<AuroraMood, string> = {
   crimson:
-    'radial-gradient(circle at 46% 14%, rgba(255, 94, 58, 0.11), transparent 50%), radial-gradient(circle at 78% 68%, rgba(245, 166, 35, 0.06), transparent 48%)',
+    'radial-gradient(circle at 46% 12%, rgba(255, 94, 58, 0.045), transparent 52%)',
   emerald:
-    'radial-gradient(circle at 38% 14%, rgba(16, 185, 129, 0.1), transparent 50%), radial-gradient(circle at 76% 64%, rgba(6, 182, 212, 0.06), transparent 48%)',
+    'radial-gradient(circle at 38% 12%, rgba(16, 185, 129, 0.042), transparent 52%)',
   amber:
-    'radial-gradient(circle at 52% 14%, rgba(245, 166, 35, 0.09), transparent 50%), radial-gradient(circle at 22% 58%, rgba(139, 92, 246, 0.055), transparent 46%)',
+    'radial-gradient(circle at 52% 12%, rgba(245, 166, 35, 0.042), transparent 52%)',
   cyan:
-    'radial-gradient(circle at 48% 14%, rgba(6, 182, 212, 0.1), transparent 50%), radial-gradient(circle at 74% 68%, rgba(16, 185, 129, 0.06), transparent 48%)',
+    'radial-gradient(circle at 48% 12%, rgba(6, 182, 212, 0.045), transparent 52%)',
 };
 
 const LIGHT_MOOD_STYLES: Record<AuroraMood, string> = {
   crimson:
-    'radial-gradient(circle at 46% 14%, rgba(255, 94, 58, 0.11), transparent 52%), radial-gradient(circle at 80% 62%, rgba(245, 166, 35, 0.08), transparent 50%)',
+    'radial-gradient(circle at 46% 12%, rgba(255, 94, 58, 0.05), transparent 54%)',
   emerald:
-    'radial-gradient(circle at 38% 14%, rgba(16, 185, 129, 0.11), transparent 52%), radial-gradient(circle at 76% 62%, rgba(6, 182, 212, 0.08), transparent 50%)',
+    'radial-gradient(circle at 38% 12%, rgba(16, 185, 129, 0.05), transparent 54%)',
   amber:
-    'radial-gradient(circle at 52% 14%, rgba(245, 166, 35, 0.1), transparent 52%), radial-gradient(circle at 24% 58%, rgba(139, 92, 246, 0.07), transparent 48%)',
+    'radial-gradient(circle at 52% 12%, rgba(245, 166, 35, 0.048), transparent 54%)',
   cyan:
-    'radial-gradient(circle at 48% 14%, rgba(6, 182, 212, 0.12), transparent 52%), radial-gradient(circle at 74% 64%, rgba(0, 122, 255, 0.07), transparent 50%)',
+    'radial-gradient(circle at 48% 12%, rgba(6, 182, 212, 0.055), transparent 54%)',
 };
 
 /**

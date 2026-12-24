@@ -144,7 +144,7 @@ export function WalletVaultPage({ className = '' }: Readonly<WalletVaultPageProp
       <div>
         {/* Spotlight Search + Create Folder (Floating Liquid Glass Chrome) */}
         <div className="flex items-center gap-2">
-          <div className="liquid-glass flex min-h-[44px] min-w-0 flex-1 items-center gap-2 rounded-full px-3.5 py-2">
+          <div className="prism-surface-card flex min-h-[44px] min-w-0 flex-1 items-center gap-2 rounded-full px-3.5 py-2">
             <Search className="h-4 w-4 shrink-0 text-cyan-aurora" />
             <input
               ref={searchInputRef}
@@ -172,7 +172,7 @@ export function WalletVaultPage({ className = '' }: Readonly<WalletVaultPageProp
             data-testid="create-folder-btn"
             onClick={() => setFolderDialog({ mode: 'create' })}
             aria-label="新建资料文件夹"
-            className="liquid-glass inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-secondary/35 px-3.5 py-2 text-xs font-medium text-amber-gold transition-transform active:scale-95"
+            className="prism-surface-card inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-secondary/35 px-3.5 py-2 text-xs font-medium text-amber-gold transition-transform active:scale-95"
           >
             <FolderPlus className="h-3.5 w-3.5" />
             <span>新建</span>

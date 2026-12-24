@@ -78,12 +78,12 @@ export function MeridianOrbitalWheel({
   return (
     <div className="space-y-2.5">
       {/* Slim Status & Sync Pill (avoid nested <header> landmark inside <main>) */}
-      <div className="liquid-glass flex min-h-[42px] items-center justify-between gap-2 rounded-full px-3.5 py-1.5">
+      <div className="prism-surface-card flex min-h-[42px] items-center justify-between gap-2 rounded-full px-3.5 py-1.5">
         <Link
           to="/"
           className="flex min-w-0 items-center gap-2 text-xs font-semibold text-on-surface"
         >
-          <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-aurora shadow-glow-emerald" />
+          <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-aurora" />
           <span className="truncate">{dateLabel}</span>
         </Link>
         <span

@@ -345,7 +345,7 @@ export const ProfileSheet = memo(function ProfileSheet({
 
             {!editing && !user && (
               <div className="mt-4 space-y-3 pb-1">
-                <div className="liquid-glass rounded-folio p-4 text-center">
+                <div className="prism-surface-block rounded-folio p-4 text-center">
                   <p className="font-display text-sm font-semibold text-on-surface">
                     尚未进入空间工作台
                   </p>
@@ -385,8 +385,8 @@ export const ProfileSheet = memo(function ProfileSheet({
 
             {!editing && user && (
               <div className="mt-4 space-y-4">
-                <div className="liquid-glass flex items-center gap-3.5 rounded-folio p-3.5">
-                  <div className="h-14 w-14 shrink-0 overflow-hidden rounded-full border border-white/20 bg-white/95 p-0.5 shadow-glow-cyan">
+                <div className="prism-surface-block flex items-center gap-3.5 rounded-folio p-3.5">
+                  <div className="h-14 w-14 shrink-0 overflow-hidden rounded-full border border-white/15 bg-white/95 p-0.5">
                     {user.avatarDataUrl && !avatarError ? (
                       <img
                         src={user.avatarDataUrl}
@@ -452,7 +452,7 @@ export const ProfileSheet = memo(function ProfileSheet({
                   </div>
                 </dl>
 
-                <div className="liquid-glass space-y-2.5 rounded-folio p-3.5">
+                <div className="prism-surface-block space-y-2.5 rounded-folio p-3.5">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-2.5">
                       <span
@@ -523,7 +523,7 @@ export const ProfileSheet = memo(function ProfileSheet({
                 {auth.status === 'authenticated' && (
                   <div
                     data-testid="cloud-sync-card"
-                    className="liquid-glass space-y-2.5 rounded-folio p-3.5"
+                    className="prism-surface-block space-y-2.5 rounded-folio p-3.5"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
@@ -819,7 +819,7 @@ export const ProfileSheet = memo(function ProfileSheet({
                 {/* Universal Multi-School Switcher */}
                 <div
                   data-testid="profile-school-switcher"
-                  className="liquid-glass space-y-2.5 rounded-folio p-3.5"
+                  className="prism-surface-block space-y-2.5 rounded-folio p-3.5"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">

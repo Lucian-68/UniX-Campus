@@ -970,7 +970,7 @@ export function BottomDock({
       <nav
         ref={navRef}
         aria-label="UniX 底部导航"
-        className="pointer-events-auto liquid-dock-shell relative flex w-full items-center overflow-visible rounded-full p-1 will-change-transform"
+        className="pointer-events-auto liquid-dock-shell relative flex w-full items-center overflow-visible rounded-full p-1"
       >
         {/* Clipped internal GPU touch-glow orb */}
         <div
@@ -1021,12 +1021,12 @@ export function BottomDock({
               <div
                 ref={baseLeftClipRef}
                 style={{ width: trackDims.width, height: trackDims.height }}
-                className="absolute top-0 left-0 overflow-hidden will-change-transform"
+                className="absolute top-0 left-0 overflow-hidden"
               >
                 <div
                   ref={baseLeftInnerRef}
                   style={{ width: trackDims.width, height: trackDims.height }}
-                  className="flex items-center justify-between will-change-transform"
+                  className="flex items-center justify-between"
                 >
                   {renderBaseIconsRow(true)}
                 </div>
@@ -1035,12 +1035,12 @@ export function BottomDock({
                 ref={baseRightClipRef}
                 aria-hidden="true"
                 style={{ width: trackDims.width, height: trackDims.height }}
-                className="absolute top-0 left-0 overflow-hidden will-change-transform"
+                className="absolute top-0 left-0 overflow-hidden"
               >
                 <div
                   ref={baseRightInnerRef}
                   style={{ width: trackDims.width, height: trackDims.height }}
-                  className="flex items-center justify-between will-change-transform"
+                  className="flex items-center justify-between"
                 >
                   {renderBaseIconsRow(false)}
                 </div>
@@ -1178,7 +1178,7 @@ export function BottomDock({
                           innerItemRefs.current[idx] = node;
                         }}
                         style={{ color: 'var(--prism-accent, #FF5E3A)' }}
-                        className="flex flex-col items-center justify-center gap-0.5 will-change-transform"
+                        className="flex flex-col items-center justify-center gap-0.5"
                       >
                         <Icon className="h-[19px] w-[19px]" strokeWidth={2.25} />
                         <span>{label}</span>

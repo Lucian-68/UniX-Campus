@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { DynamicIslandStatus } from '../components/DynamicIslandStatus';
 import { SwipeDeck3D } from '../components/SwipeDeck3D';
 import { TaskLedgerPanel } from '../components/TaskLedgerPanel';
-import { useAuraStore } from '../state/useAuraStore';
+import { useAuraActions, useAuraWorkspace } from '../state/useAuraStore';
 import { getLastNavDirection } from '../utils/navDirection';
 
 export interface DeckReviewPageProps {
@@ -13,8 +13,9 @@ export interface DeckReviewPageProps {
 export function DeckReviewPage({ className = '' }: Readonly<DeckReviewPageProps>) {
   const reducedMotion = useReducedMotion();
   const [navDir] = useState(() => getLastNavDirection('/'));
-  const { workspace, actions, totalInitialProposals, resolvedCount } = useAuraStore();
-  const { proposals, days, tasks } = workspace;
+  const workspace = useAuraWorkspace();
+  const actions = useAuraActions();
+  const { proposals, days, tasks, totalInitialProposals, resolvedCount } = workspace;
 
   const currentProposal = proposals[0];
   const computedTotal = Math.max(totalInitialProposals, resolvedCount + proposals.length);

@@ -2,7 +2,7 @@ import { motion } from 'motion/react';
 import { ArrowLeft, FileWarning } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { DarkroomPaperSheet } from '../components/DarkroomPaperSheet';
-import { useAuraStore } from '../state/useAuraStore';
+import { useAuraActions, useAuraWorkspace } from '../state/useAuraStore';
 
 export interface DarkroomReaderPageProps {
   readonly className?: string;
@@ -10,7 +10,8 @@ export interface DarkroomReaderPageProps {
 
 export function DarkroomReaderPage({ className = '' }: Readonly<DarkroomReaderPageProps>) {
   const { id } = useParams();
-  const { workspace, actions } = useAuraStore();
+  const workspace = useAuraWorkspace();
+  const actions = useAuraActions();
   const { folios, tasks } = workspace;
 
   const folio = id ? folios.find((f) => f.id === id) : undefined;

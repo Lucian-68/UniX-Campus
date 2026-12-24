@@ -144,17 +144,14 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.24);
 }
 
-/* Prism 4-Level Content Surface Ladder (FlClash-calm elevation, crisp hierarchy, 60fps Android WebView) */
+/* Prism 4-Level Content Surface Ladder (Apple HIG calm elevation, crisp hierarchy, 60fps Android WebView) */
 .prism-surface-card,
 .kinetic-glass {
-  background:
-    radial-gradient(120% 70% at 14% 0%, rgba(255, 255, 255, 0.024), transparent 54%),
-    var(--prism-card, #111623);
+  background: var(--prism-card, #111623);
   border: 0.67px solid var(--prism-hairline, rgba(255, 255, 255, 0.085));
   box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.45),
-    0 8px 22px -6px rgba(0, 0, 0, 0.48),
-    inset 0 0.75px 0 rgba(255, 255, 255, 0.08);
+    0 1px 2px rgba(0, 0, 0, 0.28),
+    0 6px 18px -8px rgba(0, 0, 0, 0.34);
 }
 
 .prism-surface-block {
@@ -170,13 +167,11 @@
 /* Elevated Hero / Featured Monolith Card */
 .kinetic-glass-strong {
   background:
-    radial-gradient(110% 70% at 15% 0%, rgba(255, 255, 255, 0.11), transparent 52%),
-    radial-gradient(88% 82% at 92% 100%, color-mix(in oklab, var(--prism-accent, #FF5E3A) 18%, transparent), transparent 62%),
-    linear-gradient(155deg var(--in-oklab), color-mix(in oklab, var(--prism-block, #182032) 96%, #ffffff 4%) 0%, var(--prism-card, #111623) 68%, var(--prism-page, #07090F) 100%);
-  border: 0.67px solid var(--prism-hairline-hot, rgba(255, 255, 255, 0.22));
+    linear-gradient(160deg var(--in-oklab), color-mix(in oklab, var(--prism-block, #182032) 94%, #ffffff 3%) 0%, var(--prism-card, #111623) 100%);
+  border: 0.67px solid var(--prism-hairline-hot, rgba(255, 255, 255, 0.16));
   box-shadow:
-    0 16px 36px -14px rgba(0, 0, 0, 0.65),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    0 12px 28px -12px rgba(0, 0, 0, 0.52),
+    inset 0 0.75px 0 rgba(255, 255, 255, 0.14);
 }
 
 /* Prism Inset Grouped List (iOS 27 style: 26px rounded container + hairline inset dividers) */
@@ -229,7 +224,6 @@
   transition:
     transform 260ms var(--aura-spring-easing),
     border-color 180ms ease;
-  will-change: transform;
 }
 
 .prism-elastic-glass-btn:active {
@@ -793,6 +787,10 @@
 
 :root[data-prism-brightness='light'] .bg-surface {
   background-color: var(--prism-page);
+}
+
+:root[data-prism-brightness='light'] .ring-surface {
+  --tw-ring-color: var(--prism-page, #F2F4F8) !important;
 }
 
 /* Zero-backdrop-filter, zero-translateZ(0) timetable grid surfaces (eliminates Android Skia tile chop) */

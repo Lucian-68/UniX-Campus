@@ -21,7 +21,7 @@ export function DynamicIslandStatus({
   return (
     <div
       data-testid="dynamic-island"
-      className="liquid-glass mx-auto flex min-h-[44px] w-full items-center justify-between gap-2.5 rounded-full px-3.5 py-2"
+      className="prism-surface-card mx-auto flex min-h-[44px] w-full items-center justify-between gap-2.5 rounded-full px-3.5 py-2"
     >
       <Link
         to="/"
