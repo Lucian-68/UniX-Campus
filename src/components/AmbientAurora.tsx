@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { useActiveSchool } from '../hooks/useActiveSchool';
 import {
   loadPrismAppearance,
@@ -38,7 +38,7 @@ const LIGHT_MOOD_STYLES: Record<AuroraMood, string> = {
  * Single persistent GPU-promoted backdrop layer. Calms background noise so foreground
  * typography and floating Liquid Glass chrome stay unmistakably legible in Dark, Light, and OLED modes.
  */
-export function AmbientAurora({ mood }: Readonly<AmbientAuroraProps>) {
+export const AmbientAurora = memo(function AmbientAurora({ mood }: Readonly<AmbientAuroraProps>) {
   const { isBuct } = useActiveSchool();
   const [appearance, setAppearance] = useState<PrismAppearanceConfig>(() =>
     loadPrismAppearance(isBuct),
@@ -76,4 +76,4 @@ export function AmbientAurora({ mood }: Readonly<AmbientAuroraProps>) {
       />
     </div>
   );
-}
+});

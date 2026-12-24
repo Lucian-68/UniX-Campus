@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { getLiquidGlassOpticsAssets, type LiquidGlassOpticsAssets } from '../services/liquidGlassOptics';
 
 const EMPTY_OPTICS_ASSETS: LiquidGlassOpticsAssets = {
@@ -176,7 +176,7 @@ function ChromaticLensFilter({
  * lens layers (NEVER toggled mid-motion) so Android WebView Skia keeps the tiny
  * RenderPass warm in VRAM with ZERO lift/settle pipeline rebuild stutter.
  */
-export function LiquidGlassFilterDefs() {
+export const LiquidGlassFilterDefs = memo(function LiquidGlassFilterDefs() {
   const [assets, setAssets] = useState<LiquidGlassOpticsAssets>(EMPTY_OPTICS_ASSETS);
 
   useEffect(() => {
@@ -278,4 +278,4 @@ export function LiquidGlassFilterDefs() {
       </defs>
     </svg>
   );
-}
+});

@@ -1,7 +1,7 @@
 import { CheckCircle2, RotateCcw, Sparkles } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect } from 'react';
-import { useAuraStore } from '../state/useAuraStore';
+import { memo, useEffect } from 'react';
+import { useAuraActions } from '../state/useAuraStore';
 import type { ToastMessage, ToastTone } from '../types/aura';
 import { triggerSensory } from '../utils/sensory';
 
@@ -12,29 +12,29 @@ export interface QuickToastProps {
 
 const TONE_RING: Record<ToastTone, { border: string; glow: string; icon: string }> = {
   emerald: {
-    border: 'border-emerald-aurora/55',
-    glow: 'shadow-[0_14px_34px_-8px_rgba(16,185,129,0.42)]',
+    border: 'border-emerald-aurora/45',
+    glow: 'shadow-[0_10px_24px_-10px_rgba(16,185,129,0.22)]',
     icon: 'text-emerald-aurora',
   },
   crimson: {
-    border: 'border-primary/55',
-    glow: 'shadow-[0_14px_34px_-8px_rgba(255,94,58,0.42)]',
+    border: 'border-primary/45',
+    glow: 'shadow-[0_10px_24px_-10px_rgba(255,94,58,0.22)]',
     icon: 'text-primary',
   },
   amber: {
-    border: 'border-secondary/55',
-    glow: 'shadow-[0_14px_34px_-8px_rgba(245,166,35,0.4)]',
+    border: 'border-secondary/45',
+    glow: 'shadow-[0_10px_24px_-10px_rgba(245,166,35,0.20)]',
     icon: 'text-secondary',
   },
   cyan: {
-    border: 'border-cyan-aurora/55',
-    glow: 'shadow-[0_14px_34px_-8px_rgba(6,182,212,0.4)]',
+    border: 'border-cyan-aurora/45',
+    glow: 'shadow-[0_10px_24px_-10px_rgba(6,182,212,0.20)]',
     icon: 'text-cyan-aurora',
   },
 };
 
-export function QuickToast({ toast, onClear }: Readonly<QuickToastProps>) {
-  const { actions } = useAuraStore();
+export const QuickToast = memo(function QuickToast({ toast, onClear }: Readonly<QuickToastProps>) {
+  const actions = useAuraActions();
 
   useEffect(() => {
     if (!toast) return;
@@ -86,4 +86,4 @@ export function QuickToast({ toast, onClear }: Readonly<QuickToastProps>) {
       </AnimatePresence>
     </div>
   );
-}
+});

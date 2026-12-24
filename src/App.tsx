@@ -3,6 +3,7 @@ import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useState } from 
 import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AmbientAurora } from './components/AmbientAurora';
 import { BottomDock as RawBottomDock } from './components/BottomDock';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { LiquidGlassFilterDefs } from './components/LiquidGlassFilterDefs';
 import { QuickToast } from './components/QuickToast';
 import { SpatialTopBar as RawSpatialTopBar } from './components/SpatialTopBar';
@@ -114,7 +115,9 @@ function KeepAlivePrimaryTabs({ activeTab }: Readonly<{ activeTab: PrimaryTabPat
           isActive ? 'prism-tab-pane-active' : 'prism-tab-pane-inactive'
         }`}
       >
-        <Suspense fallback={null}>{node}</Suspense>
+        <ErrorBoundary scopeLabel="当前页面">
+          <Suspense fallback={null}>{node}</Suspense>
+        </ErrorBoundary>
       </div>
     );
   };

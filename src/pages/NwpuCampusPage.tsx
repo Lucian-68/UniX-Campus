@@ -301,7 +301,7 @@ export function NwpuCampusPage() {
           >
             <span
               className={`h-1.5 w-1.5 rounded-full ${
-                snapshot.connected ? 'bg-emerald-aurora animate-pulse' : 'bg-secondary'
+                snapshot.connected ? 'bg-emerald-aurora' : 'bg-secondary'
               }`}
             />
             {snapshot.connected

@@ -662,7 +662,7 @@ export function MeridianTimelinePage({
           >
             <span
               className={`h-1.5 w-1.5 rounded-full ${
-                metrics.unresolvedCount > 0 ? 'animate-pulse bg-primary' : 'bg-emerald-aurora'
+                metrics.unresolvedCount > 0 ? 'bg-primary' : 'bg-emerald-aurora'
               }`}
             />
             {metrics.unresolvedCount > 0 ? `${metrics.unresolvedCount} 处冲突` : '无冲突'}

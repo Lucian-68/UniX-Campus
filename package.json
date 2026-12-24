@@ -16,7 +16,8 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "node --test tests/*.test.mjs",
-    "perf:bench": "node tests/perf-desktop-bench.mjs --label=desktop --cpu=4"
+    "perf:bench": "node tests/perf-desktop-bench.mjs --label=desktop --cpu=4",
+    "test:soak": "node tests/soak-100-rounds.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.3",

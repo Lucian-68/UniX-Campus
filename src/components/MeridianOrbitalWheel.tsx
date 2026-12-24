@@ -7,7 +7,7 @@ import {
   RefreshCw,
   Upload,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { memo, type ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { TimelineDay } from '../types/aura';
 import { triggerSensory } from '../utils/sensory';
@@ -31,7 +31,7 @@ export interface MeridianOrbitalWheelProps {
   readonly onOpenNotifications: () => void;
 }
 
-export function MeridianOrbitalWheel({
+export const MeridianOrbitalWheel = memo(function MeridianOrbitalWheel({
   days,
   activeDayId,
   weekOffset,
@@ -312,4 +312,4 @@ export function MeridianOrbitalWheel({
       )}
     </div>
   );
-}
+});

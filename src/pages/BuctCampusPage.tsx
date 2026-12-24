@@ -83,7 +83,11 @@ export function BuctCampusPage() {
 
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const tick = () => setNow(new Date());
+    const tick = () => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        setNow(new Date());
+      }
+    };
     const timer = window.setInterval(tick, 30_000);
     document.addEventListener('visibilitychange', tick);
     return () => {
@@ -346,7 +350,7 @@ export function BuctCampusPage() {
           >
             <span
               className={`h-1.5 w-1.5 rounded-full ${
-                snapshot.connected ? 'bg-emerald-aurora animate-pulse' : 'bg-secondary'
+                snapshot.connected ? 'bg-emerald-aurora' : 'bg-secondary'
               }`}
             />
             {snapshot.connected

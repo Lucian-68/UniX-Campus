@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Link } from 'react-router-dom';
 import { RollingNumber } from './RollingNumber';
 
@@ -8,7 +9,7 @@ export interface DynamicIslandStatusProps {
   readonly confidence: number;
 }
 
-export function DynamicIslandStatus({
+export const DynamicIslandStatus = memo(function DynamicIslandStatus({
   currentIndex,
   totalCount,
   title,
@@ -64,4 +65,4 @@ export function DynamicIslandStatus({
       </span>
     </div>
   );
-}
+});
