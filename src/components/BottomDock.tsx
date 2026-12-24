@@ -1131,6 +1131,7 @@ export function BottomDock({
             <div
               ref={lensBoxRef}
               data-testid="liquid-glass-lens"
+              data-allow-horizontal-scroll=""
               data-scrubbing="false"
               data-lifted="false"
               data-glass-engine="webgl-prism-frag"

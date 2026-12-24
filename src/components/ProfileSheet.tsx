@@ -795,6 +795,7 @@ export const ProfileSheet = memo(function ProfileSheet({
                           key={id}
                           type="button"
                           data-testid={`haptic-mode-${id}`}
+                          aria-label={id === 'off' ? '关闭触觉反馈' : `${label}触觉反馈`}
                           aria-pressed={active}
                           onClick={() => {
                             setHapticMode(id);

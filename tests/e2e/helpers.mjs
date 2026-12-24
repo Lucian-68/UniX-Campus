@@ -493,6 +493,37 @@ export async function installApiMocks(context, initialOverrides = {}) {
       });
     }
 
+    if (pathname.endsWith('/api/v1/workspace')) {
+      if (method === 'OPTIONS') {
+        return route.fulfill({
+          status: 204,
+          headers: {
+            ...corsHeadersFor(route),
+            'access-control-allow-methods': 'GET, PUT, OPTIONS',
+            'access-control-allow-headers': 'content-type, if-none-match, authorization',
+          },
+          body: '',
+        });
+      }
+      if (method === 'GET') {
+        return route.fulfill({
+          status: 304,
+          headers: corsHeadersFor(route),
+          body: '',
+        });
+      }
+      if (method === 'PUT') {
+        const rev = Number(body?.baseRevision ?? 0) + 1;
+        return json(route, 200, {
+          snapshot: {
+            revision: rev,
+            updatedAt: new Date().toISOString(),
+            workspace: body?.workspace ?? {},
+          },
+        });
+      }
+    }
+
     if (pathname.endsWith('/api/v1/chat') && method === 'POST') {
       requests.chat.push(body);
       if (state.chatMode === '500') {

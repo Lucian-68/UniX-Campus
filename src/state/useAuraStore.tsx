@@ -2079,8 +2079,34 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
         prevMaterials: latestWorkspaceRef.current.materials,
       };
 
+      const targetDayIdx = DAY_ID_SLUGS.indexOf(target.targetDayId);
+      const nextWeekday = target.weekday ?? (targetDayIdx >= 0 ? targetDayIdx + 1 : undefined);
+      const combinedText = [
+        target.title,
+        target.newTime,
+        target.sourceLabel,
+        materials.find((m) => m.id === target.materialId)?.detail,
+        materials.find((m) => m.id === target.materialId)?.rawText,
+      ]
+        .filter(Boolean)
+        .join(' ');
+      const resolvedSchedule = resolveEventScheduleFromText({
+        text: combinedText,
+        weeks: target.weeks,
+        semesterStart,
+        fallbackWeekOffset: weekOffset,
+        fallbackWeekday: nextWeekday ?? 5,
+      });
+      const resolvedDaySlug =
+        DAY_ID_SLUGS[(resolvedSchedule.weekday ?? nextWeekday ?? 4) - 1] ?? target.targetDayId;
+
+      if (resolvedSchedule.week !== null) {
+        setWeekOffsetState(Math.max(0, Math.min(19, resolvedSchedule.week - 1)));
+      }
+
       setMeta((prev) => ({
         ...prev,
+        activeDayId: resolvedDaySlug || prev.activeDayId,
         proposals: prev.proposals
           .filter((p) => p.id !== proposalId)
           .map((p) =>
@@ -2109,8 +2135,6 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
         const nextStart =
           target.startTime ||
           (/^\d{1,2}:\d{2}$/.test(target.newTime) ? target.newTime : undefined);
-        const targetDayIdx = DAY_ID_SLUGS.indexOf(target.targetDayId);
-        const nextWeekday = target.weekday ?? (targetDayIdx >= 0 ? targetDayIdx + 1 : undefined);
 
         if (matchIdx >= 0) {
           return prevCourses.map((c, idx) => {
@@ -2124,23 +2148,6 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
             };
           });
         }
-
-        const combinedText = [
-          target.title,
-          target.newTime,
-          target.sourceLabel,
-          materials.find((m) => m.id === target.materialId)?.detail,
-          materials.find((m) => m.id === target.materialId)?.rawText,
-        ]
-          .filter(Boolean)
-          .join(' ');
-        const resolvedSchedule = resolveEventScheduleFromText({
-          text: combinedText,
-          weeks: target.weeks,
-          semesterStart,
-          fallbackWeekOffset: weekOffset,
-          fallbackWeekday: nextWeekday ?? 5,
-        });
 
         const newCourse: Course = {
           id: `aura-course-sync-${Date.now()}`,

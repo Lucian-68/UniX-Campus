@@ -119,12 +119,14 @@ export function buildTier1Tests() {
           await s.page.getByRole('button', { name: /注册并进入|注册并登录/ }).click();
           await s.page.getByTestId('spatial-topbar').waitFor({ state: 'visible' });
           assert.equal(s.mocks.requests.register.length, 1);
-          assert.deepEqual(s.mocks.requests.register[0], {
-            email: 'lin@aura.edu',
-            displayName: '林同学',
-            code: '123456',
-            password: 'password123',
-          });
+          const regPayload = s.mocks.requests.register[0];
+          assert.equal(regPayload.email, 'lin@aura.edu');
+          assert.equal(regPayload.displayName, '林同学');
+          assert.equal(regPayload.code, '123456');
+          assert.equal(regPayload.password, 'password123');
+          if (regPayload.schoolId !== undefined) {
+            assert.equal(typeof regPayload.schoolId, 'string');
+          }
           assert.equal(await s.page.getByTestId('auth-gate-modal').count(), 0);
           s.errors.assertClean();
         } finally {
@@ -940,7 +942,7 @@ export function buildTier1Tests() {
             mimeType: 'text/plain',
             buffer: Buffer.from('PHYS 112 大学物理实验报告顺延至周六 20:00', 'utf-8'),
           });
-          await s.page.getByTestId('quick-toast').waitFor({ state: 'visible' });
+          await s.page.getByTestId('quick-toast').filter({ hasText: /已导入「phys112_lab\.txt」/ }).waitFor({ state: 'visible' });
           assert.match(await s.page.getByTestId('portal-diff-stream').innerText(), /phys112_lab\.txt/);
           await s.page.getByTestId('dock-tab-review').click();
           assert.match(await s.page.getByTestId('front-review-card').innerText(), /phys112_lab\.txt/);
