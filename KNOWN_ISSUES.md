@@ -6,7 +6,7 @@
 
 ## 1. [已修复] [Bug][NWPU] 翱翔门户同步考试安排始终只显示 2 门，官网实际已有更多新增考试
 
-- **修复状态**：已修复（待真机验收）
+- **修复状态**：已修复并验证（v1.1.0，`29f399f` / `6514d27`）
 - **根因与修复内容**：
   - 将西工大教务采集脚本外置为 [nwpu-jwxt.js](android/app/src/main/assets/nwpu-jwxt.js) 并补充 Node VM 沙箱单测；
   - 新增 `examFetchOk` 标记、多源合并抓取（默认页 + 显式当前学期 `?semester=` + `/student/for-std/exam-arrange` 兜底）及嵌入式 JSON / 多表格 / 卡片解析；
@@ -16,7 +16,7 @@
 
 ## 2. [已修复] [Bug][NWPU] 翱翔门户原生账号密码 + 官方短信验证码登录后拉取不到课表与教务信息（网页 WebView 登录正常）
 
-- **修复状态**：已修复（待真机验收）
+- **修复状态**：已修复并验证（v1.1.0，`29f399f` / `6514d27`）
 - **根因与修复内容**：
   - [NwpuPortalPlugin.java](android/app/src/main/java/com/zhixiaoyuan/stage3/NwpuPortalPlugin.java) `requestJson()` 同时携带 `x-id-token` / `x-cas-token`（并对 `axxt` 附加 `Authorization: Bearer`），移除 `syncSchedule()` 内误删 30 天令牌的 `clearToken(prefs)` 调用；
   - `syncJwxtBundle()` 改走官方 `/student/sso-login` 入口，隐藏 WebView 首跳携带 `x-id-token` / `X-Id-Token` / `x-cas-token` 头并在检测到 UIS 密码框时 3.5s 快速回退提示；补齐 `handleOnDestroy()` 资源回收与弹窗返回键历史回退；
@@ -26,14 +26,24 @@
 
 ## 3. [已修复] [Enhancement] 优化课表左右滑动切周的过渡动画与跟手连续性
 
-- **修复状态**：已修复（待真机验收）
+- **修复状态**：已修复并验证（v1.1.0，`29f399f` / `6514d27`）
 - **优化内容**：
   - [MeridianTimelinePage.tsx](src/pages/MeridianTimelinePage.tsx) 升级为带 `setPointerCapture` 的连续动量翻页：1:1 跟手阻尼 + `useTransform` 缩放视差 + 左右相邻周悬浮预览提示，松手后按滑动速度滑出并从对侧弹性滑入；
   - 同步升级底部 [BottomDock.tsx](src/components/BottomDock.tsx) 与 [PrismSegmentedControl.tsx](src/components/PrismSegmentedControl.tsx) 流畅度：[liquidGlassDropletWebGL.ts](src/services/liquidGlassDropletWebGL.ts) 改为 2 的幂次 Mipmap 三线性硬件 LOD 雾化（片段采样从 90 taps/px 降至 10 taps/px，GPU 提速约 9×）、收紧 `PRISM_SPRINGS.follow`、`touch-none` 消除 WebView 缓冲延迟、`getCoalescedEvents()` 采样与跳过不可见 DOM 写入。
 
 ---
 
-## 4. [待设计] [Design] 去除界面“AI 生成感”，向克制耐看的原生工具审美迭代
+## 4. [已修复] [Bug] 考试与一次性事件“入课表”后铺满 `1-20 周` 及浅色版权卡发黑
+
+- **修复状态**：已修复并验证（v1.1.0，`29f399f` / `6514d27`）
+- **修复内容**：
+  - 新增 [singleEventSchedule.ts](src/utils/singleEventSchedule.ts) 与 `useAuraStore.tsx` 的 `upsertExamCourse` / `healLegacyExamCourses`，考试与一次性事件严格落到对应单周当天，并自动治愈旧版残留与云端复活的 `1-20 周` 副本；
+  - 补齐 `index.css` 浅色 `.bg-surface/*` 覆盖并更新 [ProfileSheet.tsx](src/components/ProfileSheet.tsx) 版权卡至 `v1.1.0`；
+  - `versionCode` 升至 `35`，`MainActivity.java` 在覆盖升级时自动清理旧 WebView 静态资源缓存（保留 `localStorage` 与会话）。
+
+---
+
+## 5. [待设计] [Design] 去除界面“AI 生成感”，向克制耐看的原生工具审美迭代
 
 - **用户反馈**：北化等同学在真实日常使用中反馈**功能本身反响很不错**，但界面视觉仍偏向“AI 生成面板感”。
 - **主要“AI 味”来源**：

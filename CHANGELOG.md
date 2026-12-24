@@ -1,9 +1,16 @@
 # 更新日志（Changelog）
 
-## [v1.1.0] - 2026-12-23
+## [v1.1.0] - 2026-12-24
+
+### v1.1.0 真机实测修复与体验精修（`versionCode: 35`）
+- **西工大考务完整采集与原生短信通道修复（`nwpu-jwxt.js` / `NwpuPortalPlugin.java`）**：外置教务采集脚本并补充 Node VM 沙箱单测，多源合并默认页 + 当前学期 `?semester=` + 兜底接口抓取并新增 `examFetchOk` / `parseNwpuExamsRows` 防缓存清空；原生登录通道统一携带 `x-id-token` + `x-cas-token`（`axxt` 附 `Authorization: Bearer`），移除 `syncSchedule` 误删令牌逻辑，改走官方 `/student/sso-login` 并补齐 3.5s UIS 回退与资源回收。
+- **液态玻璃无分支柔雾与丝滑度精修**：`liquidGlassDropletWebGL.ts` 移除 mipmap 与分支 `discard`，改用无分支 5-tap 光谱柔雾（`10 taps/px`），彻底消除 Adreno / Mali 移动 GPU 上的内圈黑虚线环；优化 `BottomDock` / `PrismSegmentedControl` 槽位中段松手回弹与快速轻拂速度钳位，修复浅色模式个人面板底部版权卡发黑问题（并同步升级文案至 `v1.1.0`）。
+- **课表零跳动 120Hz 并排滑切周**：移除课表单元格 `backdrop-blur-sm` 与外层多余 GPU 层消除 Skia 分块延迟渲染；将 `5/7天`、`全学期` 与作息表状态提升至页面层保证当前周与滑入周列数完全一致；改用非折叠 `overflow-x-clip pt-2` 与 `weekAnimRef` 连滑打断保护，实测中段与落位 `deltaY = 0.00px`。
+- **考试与一次性事件精准单周入表（`singleEventSchedule.ts` + `upsertExamCourse`）**：统一西工大 / 北化 / Wisedu 考试入表与审阅提案解析，严格按单周当天写入；启动加载、云同步拉取与冲突合并时自动执行 `healLegacyExamCourses` 清理/校准旧版残留及复活的 `1-20 周` 副本；手动添课弹窗新增 `仅第 N 周（单次）` / `1-16 周` 快捷按钮。
+- **升级防旧缓存**：Android `versionCode` 升至 `35`（北化版 `6`），`MainActivity.java` 检测到版本升级时自动执行一次 `clearCache(true)`（完整保留 `localStorage` 与登录态）；通过 **84 项单元测试** 与 **22 项 Playwright 端到端回归**。
 
 ### 单一通用多校架构与金智 EHall 引擎（西电 / 西交）
-- **运行时高校切换中心（`schoolRegistry.ts`）**：统一打包为单一通用 APK（`com.zhixiaoyuan.stage3`，`16.87 MB`），支持首次启动引导、校园页顶部芯片与个人中心实时切换 **西北工业大学 / 北京化工大学 / 西安电子科技大学 / 西安交通大学 / 通用高校模式**，底栏图标与 WebGL 液态玻璃折射纹理自动重烘培。
+- **运行时高校切换中心（`schoolRegistry.ts`）**：统一打包为单一通用 APK（`com.zhixiaoyuan.stage3`，`16.88 MB`），支持首次启动引导、校园页顶部芯片与个人中心实时切换 **西北工业大学 / 北京化工大学 / 西安电子科技大学 / 西安交通大学 / 通用高校模式**，底栏图标与 WebGL 液态玻璃折射纹理自动重烘培。
 - **双校冬夏作息自适应**：内置西电 11 节冬夏双作息与西交 50 分钟 11 节冬夏双作息，自动按月份切换并支持手动切换。
 - **洁净室金智 Wisedu EHall 原生采集引擎（`WiseduPortalPlugin.java` + `assets/wisedu-ehall.js`）**：借鉴 PR #1 合并的北化同步范式，实现外置 JS 采集器 + Node `vm` 沙箱测试（免疫老页面污染 `Array.prototype`）、Live WebView 复用保留 `sessionStorage`、过期会话与 5xx 故障严格隔离、隐私脱敏结构诊断导出、源作用域增量合并（保留手动添加课程与单次考试）及严格考试时间规范化解析。
 - **融合 PR #1（`ab5cb62`）北化教务深度修复**：保留并接入 `assets/buct-jw.js`、`pendingJw` Live WebView 复用、`sessionGeneration/syncSerial` 并发代际防护、`mergeBuctCourses` 与 `-PbuctTest` 独立测试包选项。

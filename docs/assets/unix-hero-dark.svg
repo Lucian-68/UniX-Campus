@@ -65,10 +65,10 @@
     </g>
 
     <!-- Left typography block with generous Apple HIG negative space -->
-    <text x="56" y="54" fill="#22D3EE" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, monospace" font-size="11.5" font-weight="600" letter-spacing="1.8">SPATIAL CAMPUS WORKBENCH · v1.0.0</text>
+    <text x="56" y="54" fill="#22D3EE" font-family="'Cascadia Code', 'JetBrains Mono', Consolas, monospace" font-size="11.5" font-weight="600" letter-spacing="1.8">SPATIAL CAMPUS WORKBENCH · v1.1.0</text>
     <text x="54" y="114" fill="#F8FAFC" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif" font-size="52" font-weight="800" letter-spacing="-1.2">UniX</text>
     <text x="56" y="148" fill="#CBD5E1" font-family="'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="16" font-weight="500">液态玻璃光学质感 × AI 高校空间学业工作台</text>
-    <text x="56" y="176" fill="#94A3B8" font-family="'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12.5">西工大翱翔门户 · 北化正方与北化在线原生直连 · WebGL 双通道折射 · 原生 X 轴线性马达微振</text>
+    <text x="56" y="176" fill="#94A3B8" font-family="'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12.5">西工大 / 北化 / 西电 / 西交多校运行时切换 · 单一通用包 · WebGL 液态玻璃 · 4×2 桌面小组件</text>
 
     <!-- Subtle embedded author signature -->
     <text x="876" y="194" text-anchor="end" fill="#64748B" font-family="'Cascadia Code', Consolas, monospace" font-size="10">© 2026 moming-Q</text>
