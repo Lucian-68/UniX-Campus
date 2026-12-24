@@ -26,6 +26,27 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(UniXWidgetPlugin.class);
         super.onCreate(savedInstanceState);
 
+        // Clear stale WebView HTTP/JS asset cache once on APK versionCode upgrade
+        // (preserves localStorage and cookies completely).
+        try {
+            android.content.pm.PackageInfo pkgInfo =
+                getPackageManager().getPackageInfo(getPackageName(), 0);
+            long currentAssetVer = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P
+                ? pkgInfo.getLongVersionCode()
+                : pkgInfo.versionCode;
+            android.content.SharedPreferences appMeta =
+                getSharedPreferences("unix_app_meta", MODE_PRIVATE);
+            long lastAssetVer = appMeta.getLong("last_web_asset_version", -1L);
+            if (lastAssetVer != currentAssetVer) {
+                if (getBridge() != null && getBridge().getWebView() != null) {
+                    getBridge().getWebView().clearCache(true);
+                }
+                appMeta.edit().putLong("last_web_asset_version", currentAssetVer).apply();
+            }
+        } catch (Exception ignored) {
+            // Best-effort cache reset on upgrade
+        }
+
         // Ensure Android 15 (targetSdk 35) edge-to-edge status & navigation bars never overlap WebView top bar
         getWindow().getDecorView().setBackgroundColor(Color.parseColor("#07090F"));
         WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView())

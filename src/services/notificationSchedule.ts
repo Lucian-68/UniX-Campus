@@ -63,7 +63,7 @@ const DAY_MS = 86_400_000;
 const COURSE_HORIZON_WEEKS = 20;
 
 export function parseLocalDate(value: string): Date | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
+  const match = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(value.trim());
   if (!match) return null;
   const year = Number(match[1]);
   const month = Number(match[2]);

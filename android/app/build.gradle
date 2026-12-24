@@ -13,7 +13,7 @@ android {
         if (buctTest) applicationIdSuffix ".test"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode isBuctEdition ? 5 : 34
+        versionCode isBuctEdition ? 6 : 35
         versionName isBuctEdition ? "1.1.0-buct" : "1.1.0"
         manifestPlaceholders = [
             appLabel: buctTest ? "UniX 北化测试" : (isBuctEdition ? "UniX 北化" : "UniX")

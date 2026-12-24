@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import {
   computeDefaultEndTime,
   extractClockRangeFromText,
+  healLegacyExamCourses,
   parseCalendarDate,
   resolveEventScheduleFromText,
   resolveSingleDateSchedule,
@@ -108,7 +109,106 @@ test("resolveEventScheduleFromText maps exam/event notices to a single week and 
   assert.equal(recurringCourse.weeks, "1-20 周");
 });
 
-test("NWPU, BUCT, Wisedu, and proposal flows use single-week resolution without hardcoded exam 1-20 周", async () => {
+test("healLegacyExamCourses collapses multiple legacy 1-20 周 exam duplicates into exact single week", () => {
+  const courses = [
+    {
+      id: "nwpu-se-1",
+      title: "软件工程",
+      teacher: "王老师",
+      room: "教西 D204",
+      weekday: 1,
+      start: "08:30",
+      end: "10:10",
+      weeks: "1-16 周",
+    },
+    {
+      id: "aura-course-legacy-1",
+      title: "【期末】软件工程",
+      teacher: "教务考试安排",
+      room: "教西 A101",
+      weekday: 5,
+      start: "18:30",
+      end: "20:30",
+      weeks: "1-20 周",
+      courseCode: "EXAM",
+    },
+    {
+      id: "aura-course-legacy-2",
+      title: "【考试】软件工程",
+      teacher: "教务考试安排",
+      room: "教西 A101",
+      weekday: 5,
+      start: "18:30",
+      end: "20:30",
+      weeks: "1-20 周",
+      courseCode: "EXAM",
+    },
+  ];
+  const knownExams = [
+    {
+      name: "软件工程",
+      type: "期末",
+      date: "2026-12-25",
+      startTime: "18:30",
+      endTime: "20:30",
+      location: "教西 A101",
+    },
+  ];
+  const res = healLegacyExamCourses(courses, "2026-08-31", knownExams);
+  assert.equal(res.changed, true);
+  assert.equal(res.courses.length, 2);
+  const regular = res.courses.find((c) => c.id === "nwpu-se-1");
+  const exam = res.courses.find((c) => c.courseCode === "EXAM");
+  assert.ok(regular);
+  assert.equal(regular.weeks, "1-16 周");
+  assert.ok(exam);
+  assert.equal(exam.weeks, "17 周");
+  assert.equal(exam.weekday, 5);
+});
+
+test("healLegacyExamCourses drops resurrected cloud 1-20 周 copy when deterministic single-week entry exists", () => {
+  const courses = [
+    {
+      id: "nwpu-exam|软件工程|2026-12-25|18:30",
+      title: "【期末】软件工程",
+      teacher: "教务考试安排",
+      room: "教西 A101",
+      weekday: 5,
+      start: "18:30",
+      end: "20:30",
+      weeks: "17 周",
+      courseCode: "EXAM",
+    },
+    {
+      id: "aura-course-resurrected",
+      title: "【期末】软件工程",
+      teacher: "教务考试安排",
+      room: "教西 A101",
+      weekday: 5,
+      start: "18:30",
+      end: "20:30",
+      weeks: "1-20 周",
+      courseCode: "EXAM",
+    },
+  ];
+  const res = healLegacyExamCourses(courses, "2026-08-31", []);
+  assert.equal(res.changed, true);
+  assert.equal(res.courses.length, 1);
+  assert.equal(res.courses[0].id, "nwpu-exam|软件工程|2026-12-25|18:30");
+  assert.equal(res.courses[0].weeks, "17 周");
+});
+
+test("resolveSingleDateSchedule accepts unpadded, slash, and ISO timestamp semesterStart", () => {
+  for (const start of ["2026-8-31", "2026/08/31", "2026-08-31T00:00:00"]) {
+    const res = resolveSingleDateSchedule("2026-12-25", start);
+    assert.equal(res.ok, true, `Expected ok for semesterStart=${start}`);
+    assert.equal(res.week, 17);
+    assert.equal(res.weekday, 5);
+    assert.equal(res.weeks, "17 周");
+  }
+});
+
+test("NWPU, BUCT, Wisedu, and proposal flows use atomic upsertExamCourse without hardcoded exam 1-20 周", async () => {
   const [nwpuPage, buctPage, campusHub, auraStore] = await Promise.all([
     readSrc("src/pages/NwpuCampusPage.tsx"),
     readSrc("src/pages/BuctCampusPage.tsx"),
@@ -117,8 +217,12 @@ test("NWPU, BUCT, Wisedu, and proposal flows use single-week resolution without 
   ]);
 
   assert.match(nwpuPage, /resolveSingleDateSchedule/);
+  assert.match(nwpuPage, /actions\.upsertExamCourse/);
   assert.doesNotMatch(nwpuPage, /weeks:\s*['"]1-20 周['"]/);
   assert.match(buctPage, /resolveSingleDateSchedule/);
+  assert.match(buctPage, /actions\.upsertExamCourse/);
   assert.match(campusHub, /resolveSingleDateSchedule/);
+  assert.match(campusHub, /actions\.upsertExamCourse/);
   assert.match(auraStore, /resolveEventScheduleFromText/);
+  assert.match(auraStore, /healLegacyExamCourses/);
 });

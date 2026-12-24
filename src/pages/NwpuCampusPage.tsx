@@ -42,11 +42,13 @@ import {
   updateNwpuCustomDormRoom,
   type NwpuCampusSnapshot,
 } from '../services/nwpuPortal';
-import { useAuraStore } from '../state/useAuraStore';
+import { DEFAULT_SEMESTER_START, useAuraStore } from '../state/useAuraStore';
 import { getLastNavDirection } from '../utils/navDirection';
 import { triggerSensory } from '../utils/sensory';
 import {
   computeDefaultEndTime,
+  isBroadFullSemesterWeeks,
+  matchesLegacyExamCourse,
   resolveSingleDateSchedule,
 } from '../utils/singleEventSchedule';
 
@@ -69,6 +71,15 @@ export function NwpuCampusPage() {
   const [dormDraft, setDormDraft] = useState('');
 
   useEffect(() => subscribeNwpuSnapshot(setSnapshot), []);
+
+  useEffect(() => {
+    if (snapshot.exams.length > 0) {
+      actions.healExamCourses(snapshot.exams);
+    }
+  }, [actions, snapshot.exams]);
+
+  const effectiveSemesterStart =
+    workspace.semesterStart || snapshot.semesterStart || DEFAULT_SEMESTER_START;
 
   const filteredGrades = useMemo(() => {
     const q = gradeQuery.trim().toLowerCase();
@@ -190,40 +201,28 @@ export function NwpuCampusPage() {
       return;
     }
     const endTime = exam.endTime || computeDefaultEndTime(exam.startTime, 120);
-    const resolved = resolveSingleDateSchedule(exam.date, workspace.semesterStart);
+    const resolved = resolveSingleDateSchedule(exam.date, effectiveSemesterStart);
     if (!resolved.ok) {
       actions.triggerToast('考试超出课表的 20 周范围，请核对开学日期', 'amber');
       return;
     }
     const id = ['nwpu-exam', exam.name, exam.date, exam.startTime].join('|');
     const title = `【${exam.type || '考试'}】${exam.name}`;
-    const existing = workspace.courses.find(
-      (c) =>
-        c.id === id ||
-        (c.courseCode === 'EXAM' &&
-          c.title === title &&
-          c.weekday === resolved.weekday &&
-          c.start === exam.startTime),
+    actions.upsertExamCourse(
+      {
+        id,
+        title,
+        teacher: '教务考试安排',
+        room: exam.location || '考场待定',
+        weekday: resolved.weekday,
+        start: exam.startTime,
+        end: endTime,
+        weeks: resolved.weeks,
+        tone: 'soft',
+        courseCode: 'EXAM',
+      },
+      exam.name,
     );
-    if (existing && existing.weeks === resolved.weeks) {
-      actions.triggerToast(`这场考试已在第 ${resolved.week} 周课表中`, 'cyan');
-      return;
-    }
-    if (existing && existing.id !== id) {
-      actions.deleteCourse(existing.id);
-    }
-    actions.addCourse({
-      id,
-      title,
-      teacher: '教务考试安排',
-      room: exam.location || '考场待定',
-      weekday: resolved.weekday,
-      start: exam.startTime,
-      end: endTime,
-      weeks: resolved.weeks,
-      tone: 'soft',
-      courseCode: 'EXAM',
-    });
     triggerSensory('confirm');
   };
 
@@ -733,13 +732,21 @@ export function NwpuCampusPage() {
 
                     {!exam.finished && (() => {
                       const resolvedForBadge = exam.date
-                        ? resolveSingleDateSchedule(exam.date, workspace.semesterStart)
+                        ? resolveSingleDateSchedule(exam.date, effectiveSemesterStart)
                         : null;
                       const examId = ['nwpu-exam', exam.name, exam.date, exam.startTime].join('|');
+                      const hasLegacyBroad = workspace.courses.some(
+                        (c) =>
+                          matchesLegacyExamCourse(c, exam.name) &&
+                          isBroadFullSemesterWeeks(c.weeks),
+                      );
                       const alreadyAddedWeek =
                         resolvedForBadge?.ok &&
+                        !hasLegacyBroad &&
                         workspace.courses.some(
-                          (c) => c.id === examId && c.weeks === resolvedForBadge.weeks,
+                          (c) =>
+                            (c.id === examId || matchesLegacyExamCourse(c, exam.name)) &&
+                            c.weeks === resolvedForBadge.weeks,
                         )
                           ? resolvedForBadge.week
                           : null;

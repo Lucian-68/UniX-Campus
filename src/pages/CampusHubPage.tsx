@@ -111,33 +111,21 @@ function WiseduCampusSection({ school }: Readonly<{ school: SchoolManifest }>) {
     }
     const id = ['wisedu-exam', school.id, exam.courseName, exam.date, exam.startTime].join('|');
     const title = `【考试】${exam.courseName}`;
-    const existing = workspace.courses.find(
-      (c) =>
-        c.id === id ||
-        (c.courseCode === 'EXAM' &&
-          c.title === title &&
-          c.weekday === resolved.weekday &&
-          c.start === exam.startTime),
+    actions.upsertExamCourse(
+      {
+        id,
+        title,
+        teacher: exam.seatNo ? `座位号 ${exam.seatNo}` : `${school.shortCode} 教务考务`,
+        room: exam.room || '考场待定',
+        weekday: resolved.weekday,
+        start: exam.startTime,
+        end: endTime,
+        weeks: resolved.weeks,
+        tone: 'soft',
+        courseCode: 'EXAM',
+      },
+      exam.courseName,
     );
-    if (existing && existing.weeks === resolved.weeks) {
-      actions.triggerToast(`这场考试已在第 ${resolved.week} 周课表中`, 'cyan');
-      return;
-    }
-    if (existing && existing.id !== id) {
-      actions.deleteCourse(existing.id);
-    }
-    actions.addCourse({
-      id,
-      title,
-      teacher: exam.seatNo ? `座位号 ${exam.seatNo}` : `${school.shortCode} 教务考务`,
-      room: exam.room || '考场待定',
-      weekday: resolved.weekday,
-      start: exam.startTime,
-      end: endTime,
-      weeks: resolved.weeks,
-      tone: 'soft',
-      courseCode: 'EXAM',
-    });
     triggerSensory('confirm');
   };
 

@@ -31,7 +31,7 @@ function parseIsoAnchor(raw?: string): Date | null {
   if (!raw) return null;
   const m = String(raw)
     .trim()
-    .match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+    .match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T\s].*)?$/);
   if (!m) return null;
   const y = Number(m[1]);
   const mo = Number(m[2]);
@@ -254,4 +254,171 @@ export function resolveEventScheduleFromText(params: ResolveEventScheduleParams)
     weekday: fallbackWeekday,
     week: null,
   };
+}
+
+export interface KnownExamLike {
+  readonly name: string;
+  readonly date: string;
+  readonly startTime?: string;
+  readonly endTime?: string;
+  readonly type?: string;
+  readonly location?: string;
+}
+
+export function normalizeExamName(title: string): string {
+  return String(title || '')
+    .trim()
+    .replace(/^(?:【[^】]*】|\[[^\]]*\])\s*/g, '')
+    .replace(/\s*(?:期末考试|期中考试|补考|缓考|考查|期末|期中|考试)\s*$/g, '')
+    .replace(/\s+/g, '')
+    .toLowerCase();
+}
+
+export function isExamCourseRecord(course: {
+  title?: string;
+  courseCode?: string;
+  teacher?: string;
+}): boolean {
+  if (String(course.courseCode || '').toUpperCase() === 'EXAM') return true;
+  const teacher = String(course.teacher || '');
+  if (teacher === '教务考试安排' || teacher.includes('教务考务')) return true;
+  return /^【[^】]*(?:考|测|答辩|期末|期中|补考|缓考)[^】]*】/.test(String(course.title || '').trim());
+}
+
+export function isBroadFullSemesterWeeks(weeks?: string): boolean {
+  const trimmed = String(weeks || '').trim();
+  if (!trimmed || /全周|每周/.test(trimmed)) return true;
+  return /^\s*1\s*(?:-|~|—|–|至|到)\s*(?:1[6-9]|2\d)\s*周?\s*$/.test(trimmed);
+}
+
+export function matchesLegacyExamCourse(
+  course: { title?: string; courseCode?: string; teacher?: string },
+  examName: string,
+): boolean {
+  if (!isExamCourseRecord(course)) return false;
+  const target = normalizeExamName(examName);
+  if (!target) return false;
+  return normalizeExamName(course.title || '') === target;
+}
+
+function isDeterministicExamId(id: string): boolean {
+  return id.startsWith('nwpu-exam|') || id.startsWith('buct-exam|') || id.startsWith('wisedu-exam|');
+}
+
+export function healLegacyExamCourses<
+  T extends {
+    id: string;
+    title: string;
+    teacher: string;
+    room: string;
+    weekday: number;
+    start: string;
+    end: string;
+    weeks: string;
+    courseCode?: string;
+  },
+>(
+  courses: readonly T[],
+  semesterStart: string,
+  knownExams: readonly KnownExamLike[] = [],
+): { courses: T[]; changed: boolean } {
+  let changed = false;
+
+  // Pass 1: find exam names that already have a valid single-week record
+  const hasSingleWeekByName = new Set<string>();
+  for (const c of courses) {
+    if (!isExamCourseRecord(c)) continue;
+    if (!isBroadFullSemesterWeeks(c.weeks)) {
+      const norm = normalizeExamName(c.title);
+      if (norm) hasSingleWeekByName.add(norm);
+    }
+  }
+
+  // Pass 2: drop/rewrite broad 1-20 周 legacy exam records
+  const healed: T[] = [];
+  for (const c of courses) {
+    if (!isExamCourseRecord(c) || !isBroadFullSemesterWeeks(c.weeks)) {
+      healed.push(c);
+      continue;
+    }
+
+    const norm = normalizeExamName(c.title);
+    if (norm && hasSingleWeekByName.has(norm)) {
+      changed = true;
+      continue;
+    }
+
+    const matchedExam = norm
+      ? knownExams.find(
+          (exam) =>
+            normalizeExamName(exam.name) === norm &&
+            Boolean(exam.date) &&
+            resolveSingleDateSchedule(exam.date, semesterStart).ok,
+        )
+      : undefined;
+
+    if (matchedExam) {
+      const resolved = resolveSingleDateSchedule(matchedExam.date, semesterStart);
+      if (resolved.ok) {
+        const nextStart = matchedExam.startTime || c.start;
+        const nextEnd =
+          matchedExam.endTime ||
+          (matchedExam.startTime ? computeDefaultEndTime(matchedExam.startTime, 120) : c.end);
+        healed.push({
+          ...c,
+          weekday: resolved.weekday,
+          weeks: resolved.weeks,
+          start: nextStart,
+          end: nextEnd,
+        });
+        if (norm) hasSingleWeekByName.add(norm);
+        changed = true;
+        continue;
+      }
+    }
+
+    const textSchedule = resolveEventScheduleFromText({
+      text: `${c.title} ${c.teacher} ${c.room}`,
+      weeks: c.weeks,
+      semesterStart,
+      fallbackWeekday: c.weekday,
+    });
+    if (!isBroadFullSemesterWeeks(textSchedule.weeks) && textSchedule.week !== null) {
+      healed.push({
+        ...c,
+        weekday: textSchedule.weekday,
+        weeks: textSchedule.weeks,
+      });
+      if (norm) hasSingleWeekByName.add(norm);
+      changed = true;
+      continue;
+    }
+
+    healed.push(c);
+  }
+
+  // Pass 3: deduplicate identical single-week exam entries, preferring deterministic IDs
+  const examSlotIndex = new Map<string, number>();
+  const deduped: T[] = [];
+  for (const c of healed) {
+    if (!isExamCourseRecord(c) || isBroadFullSemesterWeeks(c.weeks)) {
+      deduped.push(c);
+      continue;
+    }
+    const norm = normalizeExamName(c.title);
+    const key = `${norm}|${c.weeks.trim()}|${c.weekday}|${c.start}`;
+    const existingIdx = examSlotIndex.get(key);
+    if (existingIdx === undefined) {
+      examSlotIndex.set(key, deduped.length);
+      deduped.push(c);
+      continue;
+    }
+    changed = true;
+    const prev = deduped[existingIdx];
+    if (!isDeterministicExamId(prev.id) && isDeterministicExamId(c.id)) {
+      deduped[existingIdx] = c;
+    }
+  }
+
+  return { courses: deduped, changed };
 }

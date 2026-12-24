@@ -19,11 +19,17 @@ import {
 } from '../config/schoolRegistry';
 import { mergeBuctCourses } from '../services/buctParsers';
 import { canAutoSyncBuct, syncAllBuctData, isBuctNativeAndroid, loadBuctSnapshot } from '../services/buctPortal';
+import { loadNwpuSnapshot } from '../services/nwpuPortal';
+import { loadWiseduSnapshot } from '../services/wiseduPortal';
 import { syncNativeTimetableWidget } from '../services/nativeWidgetBridge';
 import { mergeScopedCourses } from '../services/wiseduParsers';
 import {
   extractClockRangeFromText,
+  healLegacyExamCourses,
+  isBroadFullSemesterWeeks,
+  matchesLegacyExamCourse,
   resolveEventScheduleFromText,
+  type KnownExamLike,
 } from '../utils/singleEventSchedule';
 import {
   checkNotificationPermission,
@@ -549,8 +555,62 @@ export async function compressAvatar(file: File): Promise<string> {
   }
 }
 
+function collectKnownPortalExams(): KnownExamLike[] {
+  const exams: KnownExamLike[] = [];
+  try {
+    for (const e of loadNwpuSnapshot().exams) {
+      if (e.name && e.date) {
+        exams.push({
+          name: e.name,
+          date: e.date,
+          startTime: e.startTime,
+          endTime: e.endTime,
+          type: e.type,
+          location: e.location,
+        });
+      }
+    }
+  } catch {
+    // Ignore unavailable snapshot
+  }
+  try {
+    for (const e of loadBuctSnapshot().exams) {
+      if (e.name && e.date) {
+        exams.push({
+          name: e.name,
+          date: e.date,
+          startTime: e.startTime,
+          endTime: e.endTime,
+          type: e.type,
+          location: e.location,
+        });
+      }
+    }
+  } catch {
+    // Ignore unavailable snapshot
+  }
+  for (const schoolId of ['xidian', 'xjtu'] as const) {
+    try {
+      for (const e of loadWiseduSnapshot(schoolId).exams) {
+        if (e.courseName && e.date) {
+          exams.push({
+            name: e.courseName,
+            date: e.date,
+            startTime: e.startTime,
+            endTime: e.endTime,
+            location: e.room,
+          });
+        }
+      }
+    } catch {
+      // Ignore unavailable snapshot
+    }
+  }
+  return exams;
+}
+
 export function parseLocalDate(value: string): Date | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
+  const match = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(value.trim());
   if (!match) return null;
   const year = Number(match[1]);
   const month = Number(match[2]);
@@ -1199,6 +1259,8 @@ export interface AuraActionsContext {
   resetProposals: () => void;
   healConflict: (dayId: string, nodeId: string) => void;
   addCourse: (course: Omit<Course, 'id'> & { id?: string }) => Course;
+  upsertExamCourse: (course: Course, examName: string) => 'added' | 'upgraded' | 'exists';
+  healExamCourses: (knownExams?: readonly KnownExamLike[]) => number;
   deleteCourse: (courseId: string) => void;
   applyNwpuSchedule: (courses: ImportedCourse[], start: string, replace?: boolean) => void;
   applyBuctSchedule: (courses: ImportedCourse[], start: string, replace?: boolean) => void;
@@ -1435,10 +1497,6 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
         ? nextMeta.activeFolioId
         : hydratedMaterials[0]?.id ?? '';
 
-      setCourses(ws.courses);
-      setMaterials(hydratedMaterials);
-      setFolders(hydratedFolders);
-      setTasks(hydratedTasks);
       let hydratedStart = ws.semesterStart || DEFAULT_SEMESTER_START;
       if (IS_BUCT_EDITION && typeof window !== 'undefined') {
         const healKey = `unix.buct.semester_heal_v1:${storageKey}`;
@@ -1455,13 +1513,25 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
           // Ignore storage quota errors
         }
       }
+      const healedExamResult = healLegacyExamCourses(
+        ws.courses,
+        hydratedStart,
+        collectKnownPortalExams(),
+      );
+      setCourses(healedExamResult.courses);
+      setMaterials(hydratedMaterials);
+      setFolders(hydratedFolders);
+      setTasks(hydratedTasks);
       setSemesterStart(hydratedStart);
       setNotificationOn(ws.notificationOn);
       const syncMeta = loadWorkspaceSyncMeta(storageKey);
+      if (healedExamResult.changed) {
+        saveWorkspaceSyncMeta(storageKey, { ...syncMeta, dirty: true });
+      }
       setCloudRevision(syncMeta.cloudRevision);
       setCloudConflict(null);
       setCloudSyncStatus('idle');
-      suppressNextCloudPushRef.current = true;
+      suppressNextCloudPushRef.current = !healedExamResult.changed;
       const currentWeek = semesterWeekForDate(hydratedStart, new Date()) ?? 1;
       setWeekOffsetState(Math.max(0, Math.min(19, currentWeek - 1)));
       setMeta({
@@ -1626,7 +1696,16 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
             return;
           }
           suppressNextCloudPushRef.current = true;
-          setCourses(Array.isArray(snap.workspace.courses) ? (snap.workspace.courses as Course[]) : []);
+          const pulledStart = snap.workspace.semesterStart || semesterStart;
+          const pulledCourses = Array.isArray(snap.workspace.courses)
+            ? (snap.workspace.courses as Course[])
+            : [];
+          const healedPull = healLegacyExamCourses(
+            pulledCourses,
+            pulledStart,
+            collectKnownPortalExams(),
+          );
+          setCourses(healedPull.courses);
           setMaterials(Array.isArray(snap.workspace.materials) ? (snap.workspace.materials as MaterialItem[]) : []);
           setFolders(Array.isArray(snap.workspace.folders) ? (snap.workspace.folders as MaterialFolder[]) : []);
           setTasks(Array.isArray(snap.workspace.tasks) ? (snap.workspace.tasks as Task[]) : []);
@@ -1636,7 +1715,7 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
           saveWorkspaceSyncMeta(userId, {
             cloudRevision: snap.revision,
             cloudEtag: remote.etag,
-            dirty: false,
+            dirty: healedPull.changed,
             lastCloudSyncAt: new Date().toISOString(),
           });
           setCloudRevision(snap.revision);
@@ -1688,7 +1767,13 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
 
       if (strategy === 'use_cloud' && remoteWs) {
         suppressNextCloudPushRef.current = true;
-        setCourses(Array.isArray(remoteWs.courses) ? (remoteWs.courses as Course[]) : []);
+        const remoteStart = remoteWs.semesterStart || semesterStart;
+        const healedRemote = healLegacyExamCourses(
+          Array.isArray(remoteWs.courses) ? (remoteWs.courses as Course[]) : [],
+          remoteStart,
+          collectKnownPortalExams(),
+        );
+        setCourses(healedRemote.courses);
         setMaterials(Array.isArray(remoteWs.materials) ? (remoteWs.materials as MaterialItem[]) : []);
         setFolders(Array.isArray(remoteWs.folders) ? (remoteWs.folders as MaterialFolder[]) : []);
         setTasks(Array.isArray(remoteWs.tasks) ? (remoteWs.tasks as Task[]) : []);
@@ -1696,7 +1781,7 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
         setNotificationOn(Boolean(remoteWs.notificationOn));
         saveWorkspaceSyncMeta(userId, {
           cloudRevision: serverRev,
-          dirty: false,
+          dirty: healedRemote.changed,
           lastCloudSyncAt: new Date().toISOString(),
         });
         setCloudRevision(serverRev);
@@ -1706,7 +1791,7 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
         return;
       }
 
-      const targetWs =
+      const rawTargetWs =
         strategy === 'merge' && remoteWs
           ? mergeWorkspaceSnapshots(localWs, {
               courses: (remoteWs.courses as Course[]) ?? [],
@@ -1717,6 +1802,14 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
               notificationOn: Boolean(remoteWs.notificationOn),
             })
           : localWs;
+      const healedTarget = healLegacyExamCourses(
+        rawTargetWs.courses,
+        rawTargetWs.semesterStart || semesterStart,
+        collectKnownPortalExams(),
+      );
+      const targetWs = healedTarget.changed
+        ? { ...rawTargetWs, courses: healedTarget.courses }
+        : rawTargetWs;
 
       setCloudSyncStatus('syncing');
       try {
@@ -2210,6 +2303,81 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
       triggerToast('已从时光轨移除该课程', 'amber');
     },
     [triggerToast],
+  );
+
+  const upsertExamCourse = useCallback(
+    (course: Course, examName: string): 'added' | 'upgraded' | 'exists' => {
+      const current = latestWorkspaceRef.current.courses;
+      const exactMatch = current.find(
+        (c) => c.id === course.id && c.weeks === course.weeks,
+      );
+      const otherDuplicates = current.filter(
+        (c) => c.id !== course.id && matchesLegacyExamCourse(c, examName),
+      );
+      const hasLegacyBroad = otherDuplicates.some((c) => isBroadFullSemesterWeeks(c.weeks));
+      const weekMatch = course.weeks.trim().match(/^(\d{1,2})\s*周$/);
+      const weekNum = weekMatch ? Number(weekMatch[1]) : null;
+      const dayId = DAY_ID_SLUGS[Math.max(0, Math.min(6, course.weekday - 1))];
+      const dayLabel = WEEKDAY_LABELS[Math.max(0, Math.min(6, course.weekday - 1))] || '';
+
+      if (exactMatch && otherDuplicates.length === 0) {
+        if (weekNum !== null) {
+          setWeekOffsetState(Math.max(0, Math.min(19, weekNum - 1)));
+        }
+        if (dayId) {
+          setMeta((prev) => ({ ...prev, activeDayId: dayId }));
+        }
+        triggerToast(
+          weekNum !== null
+            ? `这场考试已在第 ${weekNum} 周课表中`
+            : '这场考试已在课表中',
+          'cyan',
+        );
+        return 'exists';
+      }
+
+      setCourses((prev) => {
+        const cleaned = prev.filter(
+          (c) => c.id !== course.id && !matchesLegacyExamCourse(c, examName),
+        );
+        return [...cleaned, course];
+      });
+      if (weekNum !== null) {
+        setWeekOffsetState(Math.max(0, Math.min(19, weekNum - 1)));
+      }
+      if (dayId) {
+        setMeta((prev) => ({ ...prev, activeDayId: dayId }));
+      }
+
+      const status: 'added' | 'upgraded' =
+        hasLegacyBroad || otherDuplicates.length > 0 ? 'upgraded' : 'added';
+      triggerToast(
+        status === 'upgraded' && weekNum !== null
+          ? `已将旧版全学期考试校准为第 ${weekNum} 周单次日程`
+          : weekNum !== null
+            ? `已将「${course.title}」加入第 ${weekNum} 周${dayLabel}课表（仅当周）`
+            : `已添加「${course.title}」`,
+        'emerald',
+      );
+      return status;
+    },
+    [triggerToast],
+  );
+
+  const healExamCourses = useCallback(
+    (knownExams?: readonly KnownExamLike[]): number => {
+      const current = latestWorkspaceRef.current.courses;
+      const result = healLegacyExamCourses(
+        current,
+        semesterStart,
+        knownExams ?? collectKnownPortalExams(),
+      );
+      if (!result.changed) return 0;
+      const removedOrChanged = Math.max(1, Math.abs(current.length - result.courses.length));
+      setCourses(result.courses);
+      return removedOrChanged;
+    },
+    [semesterStart],
   );
 
   const applyNwpuSchedule = useCallback((incoming: ImportedCourse[], start: string, replace = false) => {
@@ -2875,6 +3043,8 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
       resetProposals,
       healConflict,
       addCourse,
+      upsertExamCourse,
+      healExamCourses,
       deleteCourse,
       applyNwpuSchedule,
       applyBuctSchedule,
@@ -2911,6 +3081,8 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
     }),
     [
       addCourse,
+      upsertExamCourse,
+      healExamCourses,
       archiveMaterial,
       archiveTask,
       clearStarterDemoSeeds,

@@ -44,7 +44,7 @@ import {
   syncBuctHomeworkInBackground,
   type BuctCampusSnapshot,
 } from '../services/buctPortal';
-import { useAuraStore } from '../state/useAuraStore';
+import { DEFAULT_SEMESTER_START, useAuraStore } from '../state/useAuraStore';
 import { getLastNavDirection } from '../utils/navDirection';
 import { triggerSensory } from '../utils/sensory';
 import {
@@ -240,41 +240,31 @@ export function BuctCampusPage() {
       actions.triggerToast('考试日期或时间待定，请先核对教务安排', 'amber');
       return;
     }
+    const effectiveSemesterStart =
+      workspace.semesterStart || snapshot.semesterStart || DEFAULT_SEMESTER_START;
     const endTime = exam.endTime || computeDefaultEndTime(exam.startTime, 120);
-    const resolved = resolveSingleDateSchedule(exam.date, workspace.semesterStart);
+    const resolved = resolveSingleDateSchedule(exam.date, effectiveSemesterStart);
     if (!resolved.ok) {
       actions.triggerToast('考试超出课表的 20 周范围，请核对开学日期', 'amber');
       return;
     }
     const id = ['buct-exam', exam.name, exam.date, exam.startTime].join('|');
     const title = `【${exam.type || '考试'}】${exam.name}`;
-    const existing = workspace.courses.find(
-      (course) =>
-        course.id === id ||
-        (course.courseCode === 'EXAM' &&
-          course.title === title &&
-          course.weekday === resolved.weekday &&
-          course.start === exam.startTime),
+    actions.upsertExamCourse(
+      {
+        id,
+        title,
+        teacher: exam.seatNo ? `座位号 ${exam.seatNo}` : '北化教务考务',
+        room: exam.location || '考场待定',
+        weekday: resolved.weekday,
+        start: exam.startTime,
+        end: endTime,
+        weeks: resolved.weeks,
+        tone: 'soft',
+        courseCode: 'EXAM',
+      },
+      exam.name,
     );
-    if (existing && existing.weeks === resolved.weeks) {
-      actions.triggerToast(`这场考试已在第 ${resolved.week} 周课表中`, 'cyan');
-      return;
-    }
-    if (existing && existing.id !== id) {
-      actions.deleteCourse(existing.id);
-    }
-    actions.addCourse({
-      id,
-      title,
-      teacher: exam.seatNo ? `座位号 ${exam.seatNo}` : '北化教务考务',
-      room: exam.location || '考场待定',
-      weekday: resolved.weekday,
-      start: exam.startTime,
-      end: endTime,
-      weeks: resolved.weeks,
-      tone: 'soft',
-      courseCode: 'EXAM',
-    });
     triggerSensory('confirm');
   };
 
