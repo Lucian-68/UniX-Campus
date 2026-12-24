@@ -10,7 +10,7 @@ import {
   type PrismAppearanceConfig,
   type PrismBrightness,
 } from '../services/prismTheme';
-import { useAuraStore } from '../state/useAuraStore';
+import { useAuraAuth } from '../state/useAuraStore';
 import { triggerSensory } from '../utils/sensory';
 
 export interface SpatialTopBarProps {
@@ -44,7 +44,7 @@ export function SpatialTopBar({
   onOpenAuth,
   subtitle,
 }: Readonly<SpatialTopBarProps>) {
-  const { auth } = useAuraStore();
+  const auth = useAuraAuth();
   const { pathname } = useLocation();
   const { school, isBuct } = useActiveSchool();
   const [avatarError, setAvatarError] = useState(false);

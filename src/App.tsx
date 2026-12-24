@@ -1,11 +1,11 @@
 import { MotionConfig } from 'motion/react';
-import { lazy, memo, startTransition, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AmbientAurora } from './components/AmbientAurora';
 import { BottomDock as RawBottomDock } from './components/BottomDock';
 import { LiquidGlassFilterDefs } from './components/LiquidGlassFilterDefs';
 import { QuickToast } from './components/QuickToast';
-import { SpatialTopBar } from './components/SpatialTopBar';
+import { SpatialTopBar as RawSpatialTopBar } from './components/SpatialTopBar';
 import { SplashScreen } from './components/SplashScreen';
 import { useActiveSchool } from './hooks/useActiveSchool';
 import { DeckReviewPage } from './pages/DeckReviewPage';
@@ -59,18 +59,11 @@ const MemoCampusHubPage = memo(CampusHubPage);
 const MemoWalletVaultPage = memo(WalletVaultPage);
 const MemoPortalAuditPage = memo(PortalAuditPage);
 const BottomDock = memo(RawBottomDock);
+const SpatialTopBar = memo(RawSpatialTopBar);
 const MemoQuickAiDrawer = memo(QuickAiDrawer);
 const MemoAiEngineModal = memo(AiEngineModal);
 
 type PrimaryTabPath = '/' | '/timeline' | '/campus' | '/vault' | '/portal';
-
-const PRIMARY_TAB_PATHS: readonly PrimaryTabPath[] = [
-  '/',
-  '/timeline',
-  '/campus',
-  '/vault',
-  '/portal',
-];
 
 function resolvePrimaryTab(pathname: string): PrimaryTabPath | null {
   if (pathname === '/') return '/';
@@ -104,28 +97,9 @@ function KeepAlivePrimaryTabs({ activeTab }: Readonly<{ activeTab: PrimaryTabPat
   useEffect(() => {
     notifyActiveTabChange(activeTab);
     if (activeTab && !warmed[activeTab]) {
-      setWarmed((prev) => ({ ...prev, [activeTab]: true }));
+      setWarmed((prev) => (prev[activeTab] ? prev : { ...prev, [activeTab]: true }));
     }
   }, [activeTab, warmed]);
-
-  // Staggered idle pre-warming so cold boot is instant and every subsequent tap hits warm GPU layers
-  useEffect(() => {
-    const timers: number[] = [];
-    const remaining = PRIMARY_TAB_PATHS.filter((p) => !warmed[p]);
-    remaining.forEach((tabPath, idx) => {
-      const id = window.setTimeout(() => {
-        startTransition(() => {
-          setWarmed((prev) => (prev[tabPath] ? prev : { ...prev, [tabPath]: true }));
-        });
-      }, 280 + idx * 140);
-      timers.push(id);
-    });
-    return () => {
-      for (const id of timers) window.clearTimeout(id);
-    };
-    // Run once after entering workspace
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const renderPanel = (tabPath: PrimaryTabPath, node: React.ReactNode) => {
     if (!warmed[tabPath]) return null;

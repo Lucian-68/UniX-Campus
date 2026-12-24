@@ -1355,6 +1355,9 @@ export interface AuraStoreContextValue {
 }
 
 const AuraStoreContext = createContext<AuraStoreContextValue | null>(null);
+const AuraAuthReactContext = createContext<AuraAuthContext | null>(null);
+const AuraActionsReactContext = createContext<AuraActionsContext | null>(null);
+const AuraWorkspaceReactContext = createContext<AuraWorkspaceContext | null>(null);
 
 export function AuraStoreProvider({ children }: Readonly<{ children: React.ReactNode }>) {
   const [splashVisible, setSplashVisible] = useState(true);
@@ -1372,7 +1375,7 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
 
   const [meta, setMeta] = useState<AuraMetaState>(createEmptyMeta);
   const [toast, setToast] = useState<ToastMessage | null>(null);
-  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const lastSavedAtRef = useRef<string | null>(null);
   const [activeSchoolId, setActiveSchoolIdState] = useState<SchoolId>(() => getActiveSchoolId());
   const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>('idle');
   const [cloudRevision, setCloudRevision] = useState<number>(0);
@@ -1603,9 +1606,27 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
     };
   }, [hydrateForUser]);
 
-  // Track latest snapshot for Undo without adding stale closures, and persist synchronously
+  // Track latest snapshot for Undo and debounced/idle persistence (zero main-thread JSON stall)
   const latestWorkspaceRef = useRef({ courses, materials });
   latestWorkspaceRef.current = { courses, materials };
+
+  const pendingMetaFlushRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const flushAll = () => {
+      pendingMetaFlushRef.current?.();
+    };
+    const onVisibility = () => {
+      if (document.hidden) flushAll();
+    };
+    window.addEventListener('pagehide', flushAll);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flushAll);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
 
   useEffect(() => {
     if (!dataHydrated || !activeStorageKey) return;
@@ -1618,17 +1639,24 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
       notificationOn,
     });
     if (saved) {
-      const raf = window.requestAnimationFrame(() => {
-        setLastSavedAt(new Date().toISOString());
-      });
-      return () => window.cancelAnimationFrame(raf);
+      lastSavedAtRef.current = new Date().toISOString();
     }
-    return undefined;
   }, [activeStorageKey, courses, dataHydrated, folders, materials, notificationOn, semesterStart, tasks]);
 
   useEffect(() => {
     if (!dataHydrated || !activeStorageKey) return;
-    saveAuraMeta(activeStorageKey, meta);
+    let flushed = false;
+    const flush = () => {
+      if (flushed) return;
+      flushed = true;
+      pendingMetaFlushRef.current = null;
+      saveAuraMeta(activeStorageKey, meta);
+    };
+    pendingMetaFlushRef.current = flush;
+    const timer = window.setTimeout(flush, 120);
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [activeStorageKey, dataHydrated, meta]);
 
   // Native notification permission & sync
@@ -2987,7 +3015,8 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
     [authStatus, enterGuestMode, login, logout, register, sendCode, updateProfile, user],
   );
 
-  const workspaceValue: AuraWorkspaceContext = useMemo(
+  // Toast-free workspace data slice so toast pop/clear NEVER re-renders keep-alive pages
+  const workspaceDataValue: AuraWorkspaceContext = useMemo(
     () => ({
       courses,
       semesterStart,
@@ -2999,10 +3028,10 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
       folios,
       reconcileDiffs: meta.reconcileDiffs,
       unresolvedCount,
-      toast,
+      toast: null,
       notificationOn,
       permission,
-      lastSavedAt,
+      lastSavedAt: lastSavedAtRef.current,
       cloudSyncStatus,
       cloudRevision,
       cloudConflict,
@@ -3018,7 +3047,6 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
       days,
       folders,
       folios,
-      lastSavedAt,
       materials,
       meta.activeDayId,
       meta.activeFolioId,
@@ -3028,10 +3056,17 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
       permission,
       semesterStart,
       tasks,
-      toast,
       unresolvedCount,
       weekOffset,
     ],
+  );
+
+  const workspaceValue: AuraWorkspaceContext = useMemo(
+    () => ({
+      ...workspaceDataValue,
+      toast,
+    }),
+    [toast, workspaceDataValue],
   );
 
   const actionsValue: AuraActionsContext = useMemo(
@@ -3199,7 +3234,39 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
     ],
   );
 
-  return <AuraStoreContext.Provider value={contextValue}>{children}</AuraStoreContext.Provider>;
+  return (
+    <AuraActionsReactContext.Provider value={actionsValue}>
+      <AuraAuthReactContext.Provider value={authValue}>
+        <AuraWorkspaceReactContext.Provider value={workspaceDataValue}>
+          <AuraStoreContext.Provider value={contextValue}>{children}</AuraStoreContext.Provider>
+        </AuraWorkspaceReactContext.Provider>
+      </AuraAuthReactContext.Provider>
+    </AuraActionsReactContext.Provider>
+  );
+}
+
+export function useAuraAuth(): AuraAuthContext {
+  const ctx = useContext(AuraAuthReactContext);
+  if (!ctx) {
+    throw new Error('useAuraAuth must be used inside AuraStoreProvider');
+  }
+  return ctx;
+}
+
+export function useAuraActions(): AuraActionsContext {
+  const ctx = useContext(AuraActionsReactContext);
+  if (!ctx) {
+    throw new Error('useAuraActions must be used inside AuraStoreProvider');
+  }
+  return ctx;
+}
+
+export function useAuraWorkspace(): AuraWorkspaceContext {
+  const ctx = useContext(AuraWorkspaceReactContext);
+  if (!ctx) {
+    throw new Error('useAuraWorkspace must be used inside AuraStoreProvider');
+  }
+  return ctx;
 }
 
 export function useAuraStore(): AuraStoreContextValue {

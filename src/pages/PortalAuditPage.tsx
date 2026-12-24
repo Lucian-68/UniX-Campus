@@ -2,7 +2,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import { useState } from 'react';
 import { IntakePortalHub } from '../components/IntakePortalHub';
 import { PlannerCockpit } from '../components/PlannerCockpit';
-import { useAuraStore } from '../state/useAuraStore';
+import { useAuraActions, useAuraWorkspace } from '../state/useAuraStore';
 import { getLastNavDirection } from '../utils/navDirection';
 
 export interface PortalAuditPageProps {
@@ -12,7 +12,8 @@ export interface PortalAuditPageProps {
 export function PortalAuditPage({ className = '' }: Readonly<PortalAuditPageProps>) {
   const reducedMotion = useReducedMotion();
   const [navDir] = useState(() => getLastNavDirection('/portal'));
-  const { workspace, actions } = useAuraStore();
+  const workspace = useAuraWorkspace();
+  const actions = useAuraActions();
   const { reconcileDiffs, folders, materials } = workspace;
 
   return (

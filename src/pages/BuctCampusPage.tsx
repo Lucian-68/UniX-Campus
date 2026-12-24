@@ -44,7 +44,7 @@ import {
   syncBuctHomeworkInBackground,
   type BuctCampusSnapshot,
 } from '../services/buctPortal';
-import { DEFAULT_SEMESTER_START, useAuraStore } from '../state/useAuraStore';
+import { DEFAULT_SEMESTER_START, useAuraActions, useAuraAuth, useAuraWorkspace } from '../state/useAuraStore';
 import { getLastNavDirection } from '../utils/navDirection';
 import { triggerSensory } from '../utils/sensory';
 import {
@@ -57,7 +57,9 @@ type BuctInfoTab = 'meol' | 'grades' | 'campus';
 export function BuctCampusPage() {
   const reducedMotion = useReducedMotion();
   const [navDir] = useState(() => getLastNavDirection('/campus'));
-  const { auth, workspace, actions } = useAuraStore();
+  const auth = useAuraAuth();
+  const workspace = useAuraWorkspace();
+  const actions = useAuraActions();
 
   const [snapshot, setSnapshot] = useState<BuctCampusSnapshot>(() => loadBuctSnapshot());
   const [activeTab, setActiveTab] = useState<BuctInfoTab>('meol');

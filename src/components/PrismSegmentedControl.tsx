@@ -150,6 +150,7 @@ export function PrismSegmentedControl<T extends string>({
   const webglEngineRef = useRef<LiquidGlassDropletEngine | null>(null);
 
   const [dims, setDims] = useState({ width: 0, height: 36 });
+  const [needsFallbackRim, setNeedsFallbackRim] = useState(false);
   const dimsRef = useRef({ width: 0, height: 36 });
   const activeIdxRef = useRef(activeIdx);
   activeIdxRef.current = activeIdx;
@@ -417,7 +418,11 @@ export function PrismSegmentedControl<T extends string>({
       engine = LiquidGlassDropletEngine.create(canvas, 'segmented');
       webglEngineRef.current = engine;
     }
-    if (!engine) return;
+    if (!engine) {
+      setNeedsFallbackRim(true);
+      return;
+    }
+    setNeedsFallbackRim(false);
 
     const sw = W / options.length;
     const fullW = sw + SEG_LENS_GROWTH_X * 2;
@@ -450,13 +455,23 @@ export function PrismSegmentedControl<T extends string>({
       });
       applyFrame();
     };
+    let idleId: number | null = null;
     const timer = window.setTimeout(() => {
-      void runBake();
-    }, 16);
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(() => {
+          void runBake();
+        }, { timeout: 500 });
+      } else {
+        void runBake();
+      }
+    }, 120);
 
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId);
+      }
     };
   }, [dims, glassMode, labelsSig, options.length, applyFrame]);
 
@@ -728,8 +743,11 @@ export function PrismSegmentedControl<T extends string>({
   const fixedFullH = dims.height + SEG_LENS_GROWTH_Y * 2;
 
   const rimSrc = useMemo(
-    () => (hasDims ? getSpecularRimForSize(fixedFullW, fixedFullH, !isLightTheme) : ''),
-    [hasDims, fixedFullW, fixedFullH, isLightTheme],
+    () =>
+      hasDims && (needsFallbackRim || !glassMode.isUltra)
+        ? getSpecularRimForSize(fixedFullW, fixedFullH, !isLightTheme)
+        : '',
+    [hasDims, needsFallbackRim, glassMode.isUltra, fixedFullW, fixedFullH, isLightTheme],
   );
 
   const renderOutsideLabels = () => (

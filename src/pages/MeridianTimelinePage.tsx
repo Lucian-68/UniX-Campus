@@ -22,7 +22,8 @@ import { nextIncompleteTaskNode } from '../services/notificationSchedule';
 import {
   courseIsActiveThisWeek,
   parseClockMinutes,
-  useAuraStore,
+  useAuraActions,
+  useAuraWorkspace,
 } from '../state/useAuraStore';
 import type { Course, TimelineDay, TimelineNode } from '../types/aura';
 import { getLastNavDirection } from '../utils/navDirection';
@@ -151,7 +152,8 @@ export function MeridianTimelinePage({
   const reducedMotion = useReducedMotion();
   const [navDir] = useState(() => getLastNavDirection('/timeline'));
   const { school } = useActiveSchool();
-  const { workspace, actions } = useAuraStore();
+  const workspace = useAuraWorkspace();
+  const actions = useAuraActions();
   const {
     days,
     activeDayId,
@@ -421,16 +423,15 @@ export function MeridianTimelinePage({
     crossed: boolean;
   } | null>(null);
 
-  const prevWeekDays = useMemo(
-    () => (weekOffset > 0 ? actions.getDaysForWeek(weekOffset - 1) : null),
-    [actions, weekOffset],
-  );
-  const nextWeekDays = useMemo(
-    () => (weekOffset < 19 ? actions.getDaysForWeek(weekOffset + 1) : null),
-    [actions, weekOffset],
-  );
-
-  const adjacentDays = previewDir < 0 ? prevWeekDays : previewDir > 0 ? nextWeekDays : null;
+  const adjacentDays = useMemo(() => {
+    if (previewDir < 0 && weekOffset > 0) {
+      return actions.getDaysForWeek(weekOffset - 1);
+    }
+    if (previewDir > 0 && weekOffset < 19) {
+      return actions.getDaysForWeek(weekOffset + 1);
+    }
+    return null;
+  }, [actions, previewDir, weekOffset]);
 
   const adjacentActiveDay = useMemo(() => {
     if (!adjacentDays) return null;

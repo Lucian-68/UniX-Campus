@@ -221,6 +221,7 @@ export function BottomDock({
   const touchGlowRef = useRef<HTMLDivElement>(null);
 
   const [trackDims, setTrackDims] = useState({ width: 0, height: 54 });
+  const [needsFallbackRim, setNeedsFallbackRim] = useState(false);
   const dimsRef = useRef({ width: 0, height: 54 });
   const activeIdxRef = useRef(activeIdx);
   activeIdxRef.current = activeIdx;
@@ -560,7 +561,11 @@ export function BottomDock({
       engine = LiquidGlassDropletEngine.create(canvas, 'dock');
       webglEngineRef.current = engine;
     }
-    if (!engine) return;
+    if (!engine) {
+      setNeedsFallbackRim(true);
+      return;
+    }
+    setNeedsFallbackRim(false);
 
     const baseLensW = W / DOCK_COUNT + LENS_REST_OVERLAP;
     const fullLiftedW = baseLensW + LENS_GROWTH_X * 2;
@@ -594,13 +599,23 @@ export function BottomDock({
       });
       applyVisualFrame();
     };
+    let idleId: number | null = null;
     const timer = window.setTimeout(() => {
-      void runBake();
-    }, 16);
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(() => {
+          void runBake();
+        }, { timeout: 500 });
+      } else {
+        void runBake();
+      }
+    }, 120);
 
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId);
+      }
     };
   }, [trackDims, glassMode, school.id, applyVisualFrame]);
 
@@ -883,8 +898,11 @@ export function BottomDock({
 
   // Non-WebGL fallback rim PNG & SVG optical filter ID (`#prism-lens-content-optics`)
   const rimSrc = useMemo(
-    () => (hasDims ? getSpecularRimForSize(fixedFullLiftedW, fixedFullLiftedH, !isLightTheme) : ''),
-    [hasDims, fixedFullLiftedW, fixedFullLiftedH, isLightTheme],
+    () =>
+      hasDims && (needsFallbackRim || !glassMode.isUltra)
+        ? getSpecularRimForSize(fixedFullLiftedW, fixedFullLiftedH, !isLightTheme)
+        : '',
+    [hasDims, needsFallbackRim, glassMode.isUltra, fixedFullLiftedW, fixedFullLiftedH, isLightTheme],
   );
 
   const renderBaseIconsRow = (withAriaDot: boolean) => (

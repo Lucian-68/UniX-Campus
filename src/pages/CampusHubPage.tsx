@@ -37,7 +37,7 @@ import {
 } from '../services/wiseduPortal';
 import { requestOpenNwpuLogin } from '../services/nwpuPortal';
 import { requestOpenBuctLogin } from '../services/buctPortal';
-import { useAuraStore } from '../state/useAuraStore';
+import { useAuraActions, useAuraWorkspace } from '../state/useAuraStore';
 import type { WiseduExamItem } from '../services/wiseduParsers';
 import { triggerSensory } from '../utils/sensory';
 import {
@@ -66,7 +66,8 @@ function CampusSkeleton() {
 }
 
 function WiseduCampusSection({ school }: Readonly<{ school: SchoolManifest }>) {
-  const { workspace, actions } = useAuraStore();
+  const workspace = useAuraWorkspace();
+  const actions = useAuraActions();
   const navigate = useNavigate();
   const [snapshot, setSnapshot] = useState<WiseduCampusSnapshot>(() => loadWiseduSnapshot(school.id));
   const [copiedDiag, setCopiedDiag] = useState(false);
@@ -399,7 +400,7 @@ function WiseduCampusSection({ school }: Readonly<{ school: SchoolManifest }>) {
 }
 
 function GenericCampusSection({ school }: Readonly<{ school: SchoolManifest }>) {
-  const { workspace } = useAuraStore();
+  const workspace = useAuraWorkspace();
   const { allSchools, switchSchool } = useActiveSchool();
   const navigate = useNavigate();
 

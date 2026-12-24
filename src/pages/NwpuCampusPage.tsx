@@ -42,7 +42,7 @@ import {
   updateNwpuCustomDormRoom,
   type NwpuCampusSnapshot,
 } from '../services/nwpuPortal';
-import { DEFAULT_SEMESTER_START, useAuraStore } from '../state/useAuraStore';
+import { DEFAULT_SEMESTER_START, useAuraActions, useAuraAuth, useAuraWorkspace } from '../state/useAuraStore';
 import { getLastNavDirection } from '../utils/navDirection';
 import { triggerSensory } from '../utils/sensory';
 import {
@@ -58,7 +58,9 @@ type BellTab = 'changan' | 'youyi-winter' | 'youyi-summer';
 export function NwpuCampusPage() {
   const reducedMotion = useReducedMotion();
   const [navDir] = useState(() => getLastNavDirection('/campus'));
-  const { auth, workspace, actions } = useAuraStore();
+  const auth = useAuraAuth();
+  const workspace = useAuraWorkspace();
+  const actions = useAuraActions();
 
   const [snapshot, setSnapshot] = useState<NwpuCampusSnapshot>(() => loadNwpuSnapshot());
   const [activeTab, setActiveTab] = useState<InfoTab>('grades');

@@ -1,5 +1,17 @@
-import { useMemo } from 'react';
-import { getLiquidGlassOpticsAssets } from '../services/liquidGlassOptics';
+import { useEffect, useState } from 'react';
+import { getLiquidGlassOpticsAssets, type LiquidGlassOpticsAssets } from '../services/liquidGlassOptics';
+
+const EMPTY_OPTICS_ASSETS: LiquidGlassOpticsAssets = {
+  dispRed: '',
+  dispGreen: '',
+  dispBlue: '',
+  segDispRed: '',
+  segDispGreen: '',
+  segDispBlue: '',
+  dispBackdrop: '',
+  rimDark: '',
+  rimLight: '',
+};
 
 interface ChromaticFilterProps {
   readonly id: string;
@@ -165,7 +177,27 @@ function ChromaticLensFilter({
  * RenderPass warm in VRAM with ZERO lift/settle pipeline rebuild stutter.
  */
 export function LiquidGlassFilterDefs() {
-  const assets = useMemo(() => getLiquidGlassOpticsAssets(), []);
+  const [assets, setAssets] = useState<LiquidGlassOpticsAssets>(EMPTY_OPTICS_ASSETS);
+
+  useEffect(() => {
+    let cancelled = false;
+    const hydrate = () => {
+      if (cancelled) return;
+      setAssets(getLiquidGlassOpticsAssets());
+    };
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      const idleId = window.requestIdleCallback(hydrate, { timeout: 1200 });
+      return () => {
+        cancelled = true;
+        window.cancelIdleCallback(idleId);
+      };
+    }
+    const timer = window.setTimeout(hydrate, 450);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
 
   return (
     <svg

@@ -18,7 +18,7 @@ import {
 import { RollingNumber } from '../components/RollingNumber';
 import { WalletFolioFan } from '../components/WalletFolioFan';
 import { useFolioFilter } from '../hooks/useFilter';
-import { useAuraStore } from '../state/useAuraStore';
+import { useAuraActions, useAuraWorkspace } from '../state/useAuraStore';
 import type { FolioItem, MaterialFolder } from '../types/aura';
 import { setFolioMorphOrigin } from '../utils/morphHandoff';
 import { getLastNavDirection } from '../utils/navDirection';
@@ -59,7 +59,8 @@ function colorForAccent(accent: FolioItem['accent']): string {
 export function WalletVaultPage({ className = '' }: Readonly<WalletVaultPageProps>) {
   const reducedMotion = useReducedMotion();
   const [navDir] = useState(() => getLastNavDirection('/vault'));
-  const { workspace, actions } = useAuraStore();
+  const workspace = useAuraWorkspace();
+  const actions = useAuraActions();
   const { folios, activeFolioId, folders } = workspace;
   const {
     query,
