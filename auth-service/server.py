@@ -323,6 +323,19 @@ class AuthHandler(BaseHTTPRequestHandler):
         # Do not log email addresses, cookies, or request bodies.
         super().log_message("%s", format % args)
 
+    def cors_origin(self) -> str | None:
+        origin = (self.headers.get("Origin") or "").strip().rstrip("/")
+        if origin and ALLOWED_ORIGINS and origin in ALLOWED_ORIGINS:
+            return origin
+        return None
+
+    def write_cors_headers(self) -> None:
+        allowed = self.cors_origin()
+        if allowed:
+            self.send_header("Access-Control-Allow-Origin", allowed)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Credentials", "true")
+
     def send_json(
         self,
         status: int,
@@ -336,6 +349,7 @@ class AuthHandler(BaseHTTPRequestHandler):
         cache_control = (extra_headers or {}).get("Cache-Control", "no-store")
         self.send_header("Cache-Control", cache_control)
         self.send_header("Content-Length", str(len(body)))
+        self.write_cors_headers()
         if extra_headers:
             for key, val in extra_headers.items():
                 if key.lower() != "cache-control":
@@ -423,8 +437,7 @@ class AuthHandler(BaseHTTPRequestHandler):
 
     def do_OPTIONS(self) -> None:
         self.send_response(HTTPStatus.NO_CONTENT)
-        self.send_header("Access-Control-Allow-Origin", "same-origin")
-        self.send_header("Access-Control-Allow-Credentials", "true")
+        self.write_cors_headers()
         self.send_header("Access-Control-Allow-Headers", "Content-Type, If-None-Match")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, OPTIONS")
         self.end_headers()
@@ -460,6 +473,7 @@ class AuthHandler(BaseHTTPRequestHandler):
             self.send_response(HTTPStatus.NOT_MODIFIED)
             self.send_header("ETag", etag)
             self.send_header("Cache-Control", "public, max-age=300")
+            self.write_cors_headers()
             self.end_headers()
             return
         self.send_response(HTTPStatus.OK)
@@ -467,6 +481,7 @@ class AuthHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "public, max-age=300")
         self.send_header("ETag", etag)
         self.send_header("Content-Length", str(len(raw_bytes)))
+        self.write_cors_headers()
         self.end_headers()
         self.wfile.write(raw_bytes)
 
@@ -486,6 +501,7 @@ class AuthHandler(BaseHTTPRequestHandler):
         if self.headers.get("If-None-Match", "").strip() == etag:
             self.send_response(HTTPStatus.NOT_MODIFIED)
             self.send_header("ETag", etag)
+            self.write_cors_headers()
             self.end_headers()
             return
         self.send_json(HTTPStatus.OK, payload, extra_headers={"ETag": etag})
@@ -511,7 +527,12 @@ class AuthHandler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.BAD_REQUEST, {"code": "INVALID_WORKSPACE", "message": str(error)})
             return
 
-        with db_connect() as db:
+        DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(DB_PATH, isolation_level=None)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA foreign_keys=ON")
+        try:
             cookie = self.cookies().get("unix_auth")
             user = user_for_token(db, cookie.value if cookie else None)
             if not user:
@@ -524,7 +545,7 @@ class AuthHandler(BaseHTTPRequestHandler):
             ).fetchone()
             current_rev = int(current["revision"]) if current else 0
             if base_revision != current_rev:
-                db.rollback()
+                db.execute("ROLLBACK")
                 self.send_json(
                     HTTPStatus.CONFLICT,
                     {
@@ -548,10 +569,17 @@ class AuthHandler(BaseHTTPRequestHandler):
                 """,
                 (user["id"], next_rev, checksum, canonical, updated_at),
             )
+            db.execute("COMMIT")
             saved = db.execute(
                 "SELECT * FROM workspace_snapshots WHERE user_id = ?",
                 (user["id"],),
             ).fetchone()
+        except Exception:
+            if db.in_transaction:
+                db.execute("ROLLBACK")
+            raise
+        finally:
+            db.close()
         payload = snapshot_payload(saved)
         etag = f'"ws-{payload["revision"]}-{payload["checksum"][:16]}"'
         self.send_json(HTTPStatus.OK, payload, extra_headers={"ETag": etag})
@@ -652,6 +680,7 @@ class AuthHandler(BaseHTTPRequestHandler):
             password = str(payload.get("password", ""))
             code = str(payload.get("code", "")).strip()
             display_name = str(payload.get("displayName") or email.split("@", 1)[0]).strip()
+            school_id = normalize_school_id(payload.get("schoolId"), fallback="nwpu")
             if len(code) != 6 or not code.isdigit():
                 raise ValueError("请输入 6 位邮箱验证码")
             if not display_name or len(display_name) > 80:
@@ -681,8 +710,8 @@ class AuthHandler(BaseHTTPRequestHandler):
             hashed_password = password_hash(password)
             try:
                 cursor = db.execute(
-                    "INSERT INTO users(email, password_hash, display_name, created_at) VALUES (?, ?, ?, ?)",
-                    (email, hashed_password, display_name, now()),
+                    "INSERT INTO users(email, password_hash, display_name, school_id, created_at) VALUES (?, ?, ?, ?, ?)",
+                    (email, hashed_password, display_name, school_id, now()),
                 )
             except sqlite3.IntegrityError:
                 self.send_json(HTTPStatus.CONFLICT, {"code": "EMAIL_EXISTS", "message": "该邮箱已经注册"})

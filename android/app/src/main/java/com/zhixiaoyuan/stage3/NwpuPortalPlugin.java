@@ -18,6 +18,7 @@ import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -116,6 +117,24 @@ public class NwpuPortalPlugin extends Plugin {
 
     private final ExecutorService ioExecutor = Executors.newCachedThreadPool();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final List<WebView> activeHiddenWebViews = new ArrayList<>();
+
+    @Override
+    protected void handleOnDestroy() {
+        mainHandler.post(() -> {
+            for (WebView wv : new ArrayList<>(activeHiddenWebViews)) {
+                try {
+                    wv.stopLoading();
+                    ViewGroup parent = wv.getParent() instanceof ViewGroup ? (ViewGroup) wv.getParent() : null;
+                    if (parent != null) parent.removeView(wv);
+                    wv.destroy();
+                } catch (Exception ignored) {}
+            }
+            activeHiddenWebViews.clear();
+        });
+        ioExecutor.shutdownNow();
+        super.handleOnDestroy();
+    }
 
     /* ---------------------------------------------------------------------- */
     /* 1. Session Status, Login (Password + Official SMS MFA), and Logout     */
@@ -279,12 +298,19 @@ public class NwpuPortalPlugin extends Plugin {
                         AXXT_BASE + "/third-api/v1/learn-space/semester/list",
                         "GET", null, null, token);
                 if (!semRes.optBoolean("success", false)) {
-                    if (isAuthFailure(semRes)) clearToken(prefs);
-                    call.reject("NEEDS_LOGIN:" + responseMessage(semRes, "翱翔长期会话已失效，请重新登录"));
+                    // Never clear a freshly acquired 30-day idToken here; jwxt SSO fallback still needs it.
+                    call.reject("NEEDS_LOGIN:" + responseMessage(semRes, "翱翔长期课表接口暂不可用，将尝试教务通道"));
                     return;
                 }
-                JSONObject data = semRes.optJSONObject("data");
-                String semesterName = data == null ? "" : data.optString("current_semester", "");
+                Object rawData = semRes.opt("data");
+                JSONObject data = rawData instanceof JSONObject ? (JSONObject) rawData : null;
+                if (data == null && rawData instanceof JSONArray && ((JSONArray) rawData).length() > 0) {
+                    data = ((JSONArray) rawData).optJSONObject(0);
+                }
+                String semesterName = data == null ? "" : firstNonEmpty(
+                        data.optString("current_semester"),
+                        data.optString("currentSemester"),
+                        data.optString("semester"));
                 if (semesterName.isEmpty()) {
                     call.reject("未获取到当前学期名称");
                     return;
@@ -406,13 +432,13 @@ public class NwpuPortalPlugin extends Plugin {
     public void syncJwxtBundle(PluginCall call) {
         boolean preferWebCookie = Boolean.TRUE.equals(call.getBoolean("preferWebCookie", false));
         String token = preferWebCookie ? "" : readEncrypted(prefs(), KEY_TOKEN, KEY_TOKEN_IV);
-        // When user logged in via official browser WebView (Channel 2), hit jwxt directly with active SSO cookies
-        String serviceUrl = "https://jwxt.nwpu.edu.cn/student/home";
+        // Hit official /student/sso-login so both native token exchange & WebView SSO cookies work reliably
+        String serviceUrl = "https://jwxt.nwpu.edu.cn/student/sso-login";
         String targetUrl = token.isEmpty()
                 ? serviceUrl
                 : authenticatedServiceUrl(token, serviceUrl);
         String collectorJs = buildJwxtCollectorScript(token);
-        runHiddenCollector(call, targetUrl, "jwxt.nwpu.edu.cn", collectorJs, 30_000L);
+        runHiddenCollector(call, targetUrl, "jwxt.nwpu.edu.cn", collectorJs, 30_000L, token);
     }
 
     @PluginMethod
@@ -430,7 +456,7 @@ public class NwpuPortalPlugin extends Plugin {
                 ? baseUrl
                 : authenticatedServiceUrl(token, baseUrl);
         String collectorJs = buildElectricityCollectorScript();
-        runHiddenCollector(call, targetUrl, "yktapp.nwpu.edu.cn", collectorJs, 24_000L);
+        runHiddenCollector(call, targetUrl, "yktapp.nwpu.edu.cn", collectorJs, 24_000L, token);
     }
 
     @PluginMethod
@@ -444,7 +470,7 @@ public class NwpuPortalPlugin extends Plugin {
                 ? serviceUrl
                 : authenticatedServiceUrl(token, serviceUrl);
         String collectorJs = buildBusCollectorScript(token, studentNo);
-        runHiddenCollector(call, targetUrl, "hq-bus.nwpu.edu.cn", collectorJs, 24_000L);
+        runHiddenCollector(call, targetUrl, "hq-bus.nwpu.edu.cn", collectorJs, 24_000L, token);
     }
 
     /* ---------------------------------------------------------------------- */
@@ -598,6 +624,15 @@ public class NwpuPortalPlugin extends Plugin {
             };
 
             doneBtn.setOnClickListener(v -> dialog.dismiss());
+            dialog.setOnKeyListener((d, keyCode, event) -> {
+                if (keyCode == KeyEvent.KEYCODE_BACK
+                        && event.getAction() == KeyEvent.ACTION_UP
+                        && webView.canGoBack()) {
+                    webView.goBack();
+                    return true;
+                }
+                return false;
+            });
             dialog.setOnDismissListener(d -> finishDialog.run());
 
             webView.loadUrl(requestedUrl);
@@ -615,7 +650,8 @@ public class NwpuPortalPlugin extends Plugin {
             String startUrl,
             String expectedHost,
             String script,
-            long timeoutMs) {
+            long timeoutMs,
+            String token) {
         Activity activity = getActivity();
         if (activity == null || activity.isFinishing()) {
             call.reject("Activity unavailable");
@@ -625,6 +661,7 @@ public class NwpuPortalPlugin extends Plugin {
         mainHandler.post(() -> {
             final AtomicBoolean settled = new AtomicBoolean(false);
             final AtomicBoolean uisDetected = new AtomicBoolean(false);
+            final AtomicBoolean uisCheckScheduled = new AtomicBoolean(false);
             final ViewGroup decor = (ViewGroup) activity.getWindow().getDecorView();
             final WebView webView = new WebView(activity);
             configureWebView(webView);
@@ -633,10 +670,12 @@ public class NwpuPortalPlugin extends Plugin {
 
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(1, 1);
             decor.addView(webView, lp);
+            activeHiddenWebViews.add(webView);
 
             final Runnable[] pollHolder = new Runnable[1];
             final Runnable cleanup = () -> {
                 if (pollHolder[0] != null) mainHandler.removeCallbacks(pollHolder[0]);
+                activeHiddenWebViews.remove(webView);
                 try {
                     webView.stopLoading();
                     decor.removeView(webView);
@@ -650,7 +689,7 @@ public class NwpuPortalPlugin extends Plugin {
                     if (uisDetected.get()) {
                         JSObject ret = new JSObject();
                         ret.put("needsInteractiveLogin", true);
-                        ret.put("message", "校方统一认证需要人工验证，请点击「打开官方翱翔门户网页登录」完成后再同步");
+                        ret.put("message", "校方统一认证需要完成一次网页验证，请点击「打开官方翱翔门户网页登录」");
                         call.resolve(ret);
                     } else {
                         call.reject("同步超时，请确认校园网或网络连接正常后重试");
@@ -667,6 +706,27 @@ public class NwpuPortalPlugin extends Plugin {
                         String host = URI.create(url).getHost();
                         if (host != null && host.equalsIgnoreCase("uis.nwpu.edu.cn")) {
                             uisDetected.set(true);
+                            if (uisCheckScheduled.compareAndSet(false, true)) {
+                                mainHandler.postDelayed(() -> {
+                                    if (settled.get()) return;
+                                    String liveUrl = view.getUrl();
+                                    if (liveUrl == null || !liveUrl.contains("uis.nwpu.edu.cn")) return;
+                                    view.evaluateJavascript(
+                                            "Boolean(document.querySelector('input[type=password]'))",
+                                            res -> {
+                                                if (!settled.get() && "true".equals(res)) {
+                                                    if (settled.compareAndSet(false, true)) {
+                                                        mainHandler.removeCallbacks(timeoutRunnable);
+                                                        cleanup.run();
+                                                        JSObject ret = new JSObject();
+                                                        ret.put("needsInteractiveLogin", true);
+                                                        ret.put("message", "校方统一认证需要完成一次网页验证，请点击「打开官方翱翔门户网页登录」");
+                                                        call.resolve(ret);
+                                                    }
+                                                }
+                                            });
+                                }, 3_500L);
+                            }
                         }
                     } catch (Exception ignored) {}
                 }
@@ -701,6 +761,17 @@ public class NwpuPortalPlugin extends Plugin {
                                         }
                                         return;
                                     }
+                                    if ("needs_login".equals(phase)) {
+                                        if (settled.compareAndSet(false, true)) {
+                                            mainHandler.removeCallbacks(timeoutRunnable);
+                                            cleanup.run();
+                                            JSObject ret = new JSObject();
+                                            ret.put("needsInteractiveLogin", true);
+                                            ret.put("message", res.optString("message", "教务统一认证需要网页验证，请打开官方翱翔门户登录"));
+                                            call.resolve(ret);
+                                        }
+                                        return;
+                                    }
                                     if ("locked".equals(phase)) {
                                         if (settled.compareAndSet(false, true)) {
                                             mainHandler.removeCallbacks(timeoutRunnable);
@@ -729,7 +800,15 @@ public class NwpuPortalPlugin extends Plugin {
                 }
             };
 
-            webView.loadUrl(startUrl);
+            if (token != null && !token.isEmpty()) {
+                Map<String, String> headers = new LinkedHashMap<>();
+                headers.put("x-id-token", token);
+                headers.put("X-Id-Token", token);
+                headers.put("x-cas-token", token);
+                webView.loadUrl(startUrl, headers);
+            } else {
+                webView.loadUrl(startUrl);
+            }
             mainHandler.postDelayed(pollHolder[0], 1100L);
         });
     }
@@ -751,104 +830,32 @@ public class NwpuPortalPlugin extends Plugin {
     /* In-Origin JS Collectors (Multi-Source Student Profile & Real Dorm)     */
     /* ---------------------------------------------------------------------- */
 
+    private String loadNwpuJwxtAsset() {
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(
+                getContext().getAssets().open("nwpu-jwxt.js"), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                sb.append(line).append('\n');
+            }
+        } catch (Exception ignored) {}
+        return sb.toString();
+    }
+
     private String buildJwxtCollectorScript(String token) {
         String safeToken = JSONObject.quote(token == null ? "" : token);
+        String assetJs = loadNwpuJwxtAsset();
+        if (assetJs.trim().isEmpty()) {
+            return "(function(){return JSON.stringify({phase:'error',message:'未能加载西工大教务采集脚本'});})();";
+        }
         return "(function(){"
                 + "var key='__unixNwpuJwxt';"
                 + "if(window[key]&&window[key].phase!=='waiting'){return JSON.stringify(window[key]);}"
                 + "if(window[key]&&window[key].phase==='waiting'){return JSON.stringify({phase:'waiting'});}"
-                + "var TOKEN=" + safeToken + ";"
                 + "window[key]={phase:'waiting'};"
-                + "var req=function(u,json){"
-                + "  var h=json?{Accept:'application/json'}:{};"
-                + "  if(TOKEN)h['x-cas-token']=TOKEN;"
-                + "  return fetch(u,{credentials:'include',cache:'no-store',headers:h}).then(function(r){"
-                + "    if(!r.ok)throw new Error('HTTP '+r.status+' '+u);"
-                + "    return json?r.json():r.text();"
-                + "  });"
-                + "};"
-                + "var extractSem=function(html){"
-                + "  var m=String(html||'').match(/(?:var|const|let)\\s+semesters\\s*=\\s*JSON\\.parse\\(\\s*'([\\s\\S]*?)'\\s*\\)/);"
-                + "  if(!m)return [];"
-                + "  return JSON.parse(JSON.parse('\"'+m[1].replace(/\\\\'/g,\"'\")+'\"'));"
-                + "};"
-                + "var extractSid=function(html){"
-                + "  var s=String(html||'');"
-                + "  var h=s.match(/id=[\"']studentId[\"'][^>]*value=[\"']([^\"']+)[\"']/i)||s.match(/value=[\"']([^\"']+)[\"'][^>]*id=[\"']studentId[\"']/i);"
-                + "  if(h&&h[1])return h[1];"
-                + "  var v=s.match(/(?:var|const|let)\\s+studentId\\s*=\\s*[\"']?([^;\"'\\s]+)[\"']?\\s*;/);"
-                + "  return v&&v[1]?v[1]:'';"
-                + "};"
-                + "var extractStudentInfoKv=function(html){"
-                + "  var out={};"
-                + "  try{"
-                + "    var doc=new DOMParser().parseFromString(String(html||''),'text/html');"
-                + "    var cells=doc.querySelectorAll('th,td,dt,dd,label,span');"
-                + "    for(var i=0;i<cells.length-1;i++){"
-                + "      var k=String(cells[i].textContent||'').replace(/[：:\\s]+/g,'').trim();"
-                + "      if(/^(姓名|学号|院系|学院|所在院系|专业|班级|行政班|校区|年级)$/.test(k)){"
-                + "        var v=String(cells[i+1].textContent||'').replace(/\\s+/g,' ').trim();"
-                + "        if(v&&v.length<48&&!out[k])out[k]=v;"
-                + "      }"
-                + "    }"
-                + "  }catch(e){}"
-                + "  return out;"
-                + "};"
-                + "(async function(){"
-                + "  try{"
-                + "    var accountInfo=null;try{accountInfo=await req('/student/home/get-account-login-info',true);}catch(e){}"
-                + "    var stdInfo=null;try{stdInfo=await req('/student/for-std/student-portrait/getStdInfo',true);}catch(e){}"
-                + "    var sheetHtml=await req('/student/for-std/grade/sheet/',false);"
-                + "    var sid=extractSid(sheetHtml)||(stdInfo&&stdInfo.student&&String(stdInfo.student.id||''))||'';"
-                + "    if(!sid)throw new Error('未获取到教务学生 ID');"
-                + "    var studentInfoKv={};"
-                + "    try{"
-                + "      var siHtml=await req('/student/for-std/student-info/info/'+encodeURIComponent(sid),false);"
-                + "      studentInfoKv=extractStudentInfoKv(siHtml);"
-                + "    }catch(e){}"
-                + "    var semesters=extractSem(sheetHtml);"
-                + "    var gradeResponses=[];"
-                + "    for(var i=0;i<semesters.length;i+=4){"
-                + "      var batch=semesters.slice(i,i+4).filter(function(x){return x&&x.id;});"
-                + "      var arr=await Promise.all(batch.map(function(sem){"
-                + "        return req('/student/for-std/grade/sheet/info/'+encodeURIComponent(sid)+'?semester='+encodeURIComponent(sem.id),true).catch(function(){return null;});"
-                + "      }));"
-                + "      arr.forEach(function(x){if(x)gradeResponses.push(x);});"
-                + "    }"
-                + "    var gpaResponse=null;try{gpaResponse=await req('/student/for-std/student-portrait/getMyGpa?studentAssoc='+encodeURIComponent(sid),true);}catch(e){}"
-                + "    var rankResponse=null;try{rankResponse=await req('/student/for-std/student-portrait/getMyGradesByProgram?studentAssoc='+encodeURIComponent(sid),true);}catch(e){}"
-                + "    var examRows=[];"
-                + "    try{"
-                + "      var examHtml=await req('/student/for-std/exam-arrange/info/'+encodeURIComponent(sid),false);"
-                + "      var doc=new DOMParser().parseFromString(examHtml,'text/html');"
-                + "      doc.querySelectorAll('#exams tbody tr').forEach(function(tr){"
-                + "        var te=tr.querySelector('.time');if(!te)return;"
-                + "        var tm=String(te.textContent||'').trim().match(/(\\d{4}-\\d{2}-\\d{2})\\s+(\\d{1,2}:\\d{2})\\s*~\\s*(\\d{1,2}:\\d{2})/);"
-                + "        if(!tm)return;"
-                + "        var parts=[];"
-                + "        if(te.parentElement){te.parentElement.querySelectorAll('div:not(.time) span').forEach(function(sp){var t=String(sp.textContent||'').trim();if(t)parts.push(t);});}"
-                + "        var nc=tr.querySelector('td:nth-child(2)');"
-                + "        var nm=nc&&nc.querySelector('span')?String(nc.querySelector('span').textContent||'').trim():'';"
-                + "        var tp=nc&&nc.querySelector('.tag-span')?String(nc.querySelector('.tag-span').textContent||'').trim():'';"
-                + "        if(nm)examRows.push({name:nm,type:tp,date:tm[1],startTime:tm[2],endTime:tm[3],location:parts.join(' '),finished:tr.classList.contains('finished')});"
-                + "      });"
-                + "    }catch(e){}"
-                + "    var scheduleSemester=null,schedulePrintData=null;"
-                + "    try{"
-                + "      var ctHtml=await req('/student/for-std/course-table',false);"
-                + "      var ctSems=extractSem(ctHtml).filter(function(s){return s&&/^\\d{4}-\\d{2}-\\d{2}$/.test(String(s.startDate||''));});"
-                + "      ctSems.sort(function(a,b){return String(a.startDate).localeCompare(String(b.startDate));});"
-                + "      var today=new Date().toISOString().slice(0,10);"
-                + "      var chosen=ctSems.find(function(s){return s.startDate<=today&&(!s.endDate||today<=s.endDate);})||ctSems.find(function(s){return s.startDate>today;})||ctSems[ctSems.length-1];"
-                + "      if(chosen){"
-                + "        scheduleSemester=chosen;"
-                + "        try{scheduleSemester=await req('/student/ws/semester/get/'+encodeURIComponent(chosen.id),true);}catch(e){}"
-                + "        schedulePrintData=await req('/student/for-std/course-table/semester/'+encodeURIComponent(chosen.id)+'/print-data/'+encodeURIComponent(sid),true);"
-                + "      }"
-                + "    }catch(e){}"
-                + "    window[key]={phase:'done',studentId:sid,accountInfo:accountInfo,stdInfo:stdInfo,studentInfoKv:studentInfoKv,gradeResponses:gradeResponses,gpaResponse:gpaResponse,rankResponse:rankResponse,examRows:examRows,scheduleSemester:scheduleSemester,schedulePrintData:schedulePrintData};"
-                + "  }catch(err){window[key]={phase:'error',message:String(err&&err.message||err||'教务采集失败')};}"
-                + "})();"
+                + "(" + assetJs + ")({token:" + safeToken + "})"
+                + ".then(function(res){window[key]=res||{phase:'error',message:'教务采集返回为空'};})"
+                + ".catch(function(err){window[key]={phase:'error',message:String(err&&err.message||err||'教务采集失败')};});"
                 + "return JSON.stringify({phase:'waiting'});"
                 + "})();";
     }
@@ -1205,7 +1212,13 @@ public class NwpuPortalPlugin extends Plugin {
         conn.setUseCaches(false);
         conn.setRequestProperty("User-Agent", BROWSER_UA);
         conn.setRequestProperty("Accept", "application/json");
-        if (token != null && !token.isEmpty()) conn.setRequestProperty("x-cas-token", token);
+        if (token != null && !token.isEmpty()) {
+            conn.setRequestProperty("x-id-token", token);
+            conn.setRequestProperty("x-cas-token", token);
+            if (url.startsWith(AXXT_BASE)) {
+                conn.setRequestProperty("Authorization", "Bearer " + token);
+            }
+        }
         if (contentType != null && !contentType.isEmpty()) conn.setRequestProperty("Content-Type", contentType);
         try {
             if (body != null) {

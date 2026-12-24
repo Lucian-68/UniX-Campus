@@ -37,6 +37,8 @@ public class UniXHapticsPlugin extends Plugin {
 
     private Vibrator cachedVibrator;
     private boolean vibratorResolved = false;
+    private long lastHapticPrefCheckMs = 0L;
+    private boolean cachedSystemHapticsEnabled = true;
 
     @Override
     public void load() {
@@ -127,15 +129,25 @@ public class UniXHapticsPlugin extends Plugin {
     }
 
     private boolean isSystemHapticFeedbackEnabled() {
+        long nowMs = android.os.SystemClock.uptimeMillis();
+        if (lastHapticPrefCheckMs > 0L && (nowMs - lastHapticPrefCheckMs) < 3_000L) {
+            return cachedSystemHapticsEnabled;
+        }
+        lastHapticPrefCheckMs = nowMs;
         try {
             Context ctx = getContext();
-            if (ctx == null) return true;
-            return Settings.System.getInt(
+            if (ctx == null) {
+                cachedSystemHapticsEnabled = true;
+                return true;
+            }
+            cachedSystemHapticsEnabled = Settings.System.getInt(
                 ctx.getContentResolver(),
                 Settings.System.HAPTIC_FEEDBACK_ENABLED,
                 1
             ) != 0;
+            return cachedSystemHapticsEnabled;
         } catch (Throwable ignored) {
+            cachedSystemHapticsEnabled = true;
             return true;
         }
     }

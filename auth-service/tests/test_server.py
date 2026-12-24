@@ -191,6 +191,53 @@ class AuthServiceIntegrationTests(unittest.TestCase):
         self.assertEqual(status, 429)
         self.assertEqual(body["code"], "LOGIN_THROTTLED")
 
+    def test_register_with_school_id_and_cors_headers(self) -> None:
+        sent_codes: list[str] = []
+
+        def fake_send(_email: str, code: str) -> None:
+            sent_codes.append(code)
+
+        email = "xidianer@xidian.edu.cn"
+        with mock.patch.object(auth_server, "send_verification_email", side_effect=fake_send):
+            st, _, _ = self.request("POST", "/api/v1/auth/send-code", {"email": email})
+            self.assertEqual(st, 200)
+        st, _, body = self.request(
+            "POST",
+            "/api/v1/auth/register",
+            {
+                "email": email,
+                "password": "StrongPassword2026!",
+                "code": sent_codes[0],
+                "displayName": "XDU User",
+                "schoolId": "xidian",
+            },
+        )
+        self.assertEqual(st, 201)
+        self.assertEqual(body["user"]["schoolId"], "xidian")
+
+        # Strict CORS echo only when Origin is allow-listed
+        prev_origins = set(auth_server.ALLOWED_ORIGINS)
+        try:
+            auth_server.ALLOWED_ORIGINS = {"https://app.unix.example"}
+            st_ok, h_ok, _ = self.request(
+                "OPTIONS",
+                "/api/v1/workspace",
+                headers={"Origin": "https://app.unix.example"},
+            )
+            self.assertEqual(st_ok, 204)
+            self.assertEqual(h_ok.get("access-control-allow-origin"), "https://app.unix.example")
+            self.assertEqual(h_ok.get("vary"), "Origin")
+
+            st_evil, h_evil, _ = self.request(
+                "OPTIONS",
+                "/api/v1/workspace",
+                headers={"Origin": "https://evil.example"},
+            )
+            self.assertEqual(st_evil, 204)
+            self.assertIsNone(h_evil.get("access-control-allow-origin"))
+        finally:
+            auth_server.ALLOWED_ORIGINS = prev_origins
+
 
 if __name__ == "__main__":
     unittest.main()

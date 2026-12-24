@@ -123,6 +123,7 @@ function useNativeDialog(open: boolean, onClose: () => void) {
 export interface AddCourseModalProps {
   readonly open: boolean;
   readonly defaultWeekday?: number;
+  readonly currentWeek?: number;
   readonly onClose: () => void;
   readonly onAddCourse: (course: Omit<Course, 'id'>) => void;
 }
@@ -130,6 +131,7 @@ export interface AddCourseModalProps {
 export function AddCourseModal({
   open,
   defaultWeekday = 1,
+  currentWeek = 1,
   onClose,
   onAddCourse,
 }: Readonly<AddCourseModalProps>) {
@@ -308,7 +310,33 @@ export function AddCourseModal({
           </div>
 
           <label className="block">
-            <span className="mb-1 block text-[11px] text-on-surface-variant">上课周次</span>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <span className="text-[11px] text-on-surface-variant">上课周次</span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setWeeks(`${currentWeek} 周`)}
+                  className={`rounded-full border px-2 py-0.5 font-mono text-[10px] transition-colors ${
+                    weeks.trim() === `${currentWeek} 周`
+                      ? 'border-emerald-aurora/55 bg-emerald-aurora/20 text-emerald-aurora'
+                      : 'border-white/15 bg-white/5 text-on-surface-variant hover:text-on-surface'
+                  }`}
+                >
+                  仅第 {currentWeek} 周（单次）
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWeeks('1-16 周')}
+                  className={`rounded-full border px-2 py-0.5 font-mono text-[10px] transition-colors ${
+                    weeks.trim() === '1-16 周'
+                      ? 'border-cyan-aurora/55 bg-cyan-aurora/20 text-cyan-aurora'
+                      : 'border-white/15 bg-white/5 text-on-surface-variant hover:text-on-surface'
+                  }`}
+                >
+                  1-16 周
+                </button>
+              </div>
+            </div>
             <input
               name="courseWeeks"
               value={weeks}

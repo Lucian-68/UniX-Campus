@@ -46,14 +46,12 @@ const SEG_LENS_GROWTH_X = 9;
 const SEG_LENS_GROWTH_Y = 7;
 const SEG_MAGNIFY = 0.1;
 const SEG_LIFT_SNAP = 0.94;
-const SEG_LIFT_RELEASE = 0.08;
 const SEG_JELLY_SPEED = 2.1;
 const SEG_JELLY_STRETCH = 0.16;
 const SEG_JELLY_BRAKE = 20.0;
 const SEG_JELLY_SQUASH = 0.12;
 const SEG_OVERDRAG = 0.28;
-const SEG_TOUCH_SLOP = 6;
-const SEG_FLING_LEAD = 0.09;
+const SEG_TOUCH_SLOP = 4;
 
 interface VelSample {
   x: number;
@@ -103,6 +101,15 @@ export function PrismSegmentedControl<T extends string>({
   const isUltraRef = useRef(glassMode.isUltra);
   isUltraRef.current = glassMode.isUltra;
   const lastLiftedRef = useRef<boolean>(false);
+  const lastClockSecRef = useRef<number>(0);
+  const nowClockSec = useCallback((ms?: number) => {
+    const next = Math.max(lastClockSecRef.current, (ms ?? performance.now()) / 1000);
+    lastClockSecRef.current = next;
+    return next;
+  }, []);
+  const lastGlassEngineRef = useRef<string>('');
+  const lastFallbackHiddenRef = useRef<boolean>(false);
+  const lastMagnifyHiddenRef = useRef<boolean>(false);
 
   useEffect(() => {
     if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
@@ -177,6 +184,7 @@ export function PrismSegmentedControl<T extends string>({
     velSamples: VelSample[];
   } | null>(null);
   const droppingRef = useRef(false);
+  const dragReleaseRef = useRef(false);
   const suppressClickRef = useRef(false);
   const suppressTimerRef = useRef<number | null>(null);
   const rafIdRef = useRef<number | null>(null);
@@ -251,28 +259,31 @@ export function PrismSegmentedControl<T extends string>({
       }
     }
 
-    // 5. Native crisp Retina active DOM labels (visible at rest & exact texture bake source)
-    if (innerTrackRef.current) {
-      const invSx = 1 / boxSx;
-      const invSy = 1 / boxSy;
-      const innerTx = fullLiftedW * 0.5 - centerX * invSx;
-      const innerTy = fullLiftedH * 0.5 - H * 0.5 * invSy;
-      innerTrackRef.current.style.transform = `translate3d(${innerTx.toFixed(2)}px, ${innerTy.toFixed(2)}px, 0) scale(${invSx.toFixed(4)}, ${invSy.toFixed(4)})`;
-    }
-    const scale = 1 + SEG_MAGNIFY * liftClamped;
-    const itemTf = liftClamped > 0.004 ? `scale(${scale.toFixed(4)})` : 'none';
-    for (let i = 0; i < options.length; i++) {
-      const node = innerItemRefs.current[i];
-      if (node) node.style.transform = itemTf;
-    }
-
-    // 6. Real-Time prism_ui WebGL Droplet Pass (0ms when idle!)
+    // 5. Real-Time prism_ui WebGL Droplet Pass (10-tap mipmap LOD, 0ms when idle!)
     const engine = webglEngineRef.current;
     const useLiveWebGL = Boolean(
       engine && engine.isReady && isUltraRef.current && !reducedMotionRef.current,
     );
+    const webglAlpha = useLiveWebGL ? smoothstep01(0.02, 0.24, liftClamped) : 0;
+    const scale = 1 + SEG_MAGNIFY * liftClamped;
+
+    // Native crisp Retina active DOM labels (skip invisible transforms once WebGL covers 100%)
+    if (!useLiveWebGL || webglAlpha < 0.995) {
+      if (innerTrackRef.current) {
+        const invSx = 1 / boxSx;
+        const invSy = 1 / boxSy;
+        const innerTx = fullLiftedW * 0.5 - centerX * invSx;
+        const innerTy = fullLiftedH * 0.5 - H * 0.5 * invSy;
+        innerTrackRef.current.style.transform = `translate3d(${innerTx.toFixed(2)}px, ${innerTy.toFixed(2)}px, 0) scale(${invSx.toFixed(4)}, ${invSy.toFixed(4)})`;
+      }
+      const itemTf = liftClamped > 0.004 ? `scale(${scale.toFixed(4)})` : 'none';
+      for (let i = 0; i < options.length; i++) {
+        const node = innerItemRefs.current[i];
+        if (node) node.style.transform = itemTf;
+      }
+    }
+
     if (useLiveWebGL && engine && webglCanvasRef.current) {
-      const webglAlpha = smoothstep01(0.02, 0.14, liftClamped);
       if (webglAlpha > 0.004) {
         engine.render({
           centerX,
@@ -289,29 +300,46 @@ export function PrismSegmentedControl<T extends string>({
       }
       webglCanvasRef.current.style.opacity = webglAlpha.toFixed(3);
       if (magnifyLayerRef.current) {
-        magnifyLayerRef.current.style.opacity = (1 - webglAlpha).toFixed(3);
+        const hideMag = webglAlpha >= 0.995;
+        if (!hideMag || !lastMagnifyHiddenRef.current) {
+          lastMagnifyHiddenRef.current = hideMag;
+          magnifyLayerRef.current.style.opacity = hideMag ? '0' : (1 - webglAlpha).toFixed(3);
+        }
       }
-      if (lensBackdropRef.current) lensBackdropRef.current.style.opacity = '0';
-      if (rimImgRef.current) rimImgRef.current.style.opacity = '0';
-      if (lensBoxRef.current) lensBoxRef.current.dataset.glassEngine = 'webgl-prism-frag';
+      if (!lastFallbackHiddenRef.current) {
+        lastFallbackHiddenRef.current = true;
+        if (lensBackdropRef.current) lensBackdropRef.current.style.opacity = '0';
+        if (rimImgRef.current) rimImgRef.current.style.opacity = '0';
+      }
+      if (lensBoxRef.current && lastGlassEngineRef.current !== 'webgl-prism-frag') {
+        lastGlassEngineRef.current = 'webgl-prism-frag';
+        lensBoxRef.current.dataset.glassEngine = 'webgl-prism-frag';
+      }
     } else {
       if (webglCanvasRef.current) webglCanvasRef.current.style.opacity = '0';
-      if (magnifyLayerRef.current) magnifyLayerRef.current.style.opacity = '1';
+      if (magnifyLayerRef.current) {
+        lastMagnifyHiddenRef.current = false;
+        magnifyLayerRef.current.style.opacity = '1';
+      }
+      lastFallbackHiddenRef.current = false;
       if (lensBackdropRef.current) lensBackdropRef.current.style.opacity = glassAlpha.toFixed(3);
       if (rimImgRef.current) rimImgRef.current.style.opacity = glassAlpha.toFixed(3);
-      if (lensBoxRef.current) lensBoxRef.current.dataset.glassEngine = 'compositor-sdf';
+      if (lensBoxRef.current && lastGlassEngineRef.current !== 'compositor-sdf') {
+        lastGlassEngineRef.current = 'compositor-sdf';
+        lensBoxRef.current.dataset.glassEngine = 'compositor-sdf';
+      }
     }
   }, [options.length]);
 
   const startLoop = useCallback(() => {
     if (rafIdRef.current !== null) return;
-    const tick = () => {
+    const tick = (rafMs: number) => {
       const s = springsRef.current;
       if (!s) {
         rafIdRef.current = null;
         return;
       }
-      const nowSec = performance.now() / 1000;
+      const nowSec = nowClockSec(rafMs);
       const posActive = s.pos.step(nowSec);
       const liftActive = s.lift.step(nowSec);
 
@@ -321,19 +349,21 @@ export function PrismSegmentedControl<T extends string>({
         const jellyTarget =
           SEG_JELLY_STRETCH * prismSaturate(Math.abs(vel) / SEG_JELLY_SPEED) -
           SEG_JELLY_SQUASH * prismSaturate(braking / SEG_JELLY_BRAKE);
-        if (Math.abs(jellyTarget - s.jelly.target) > 2e-3) {
+        if (Math.abs(jellyTarget - s.jelly.target) > 0.012) {
           s.jelly.springTo(jellyTarget, PRISM_SPRINGS.jelly, nowSec);
         }
       }
       const jellyActive = s.jelly.step(nowSec);
 
+      const releaseThreshold = dragReleaseRef.current ? 0.28 : 0.14;
       if (
         droppingRef.current &&
         pointerRef.current === null &&
-        s.lift.value >= SEG_LIFT_SNAP &&
-        Math.abs(s.pos.target - s.pos.value) <= SEG_LIFT_RELEASE
+        (dragReleaseRef.current || s.lift.value >= SEG_LIFT_SNAP) &&
+        Math.abs(s.pos.target - s.pos.value) <= releaseThreshold
       ) {
         droppingRef.current = false;
+        dragReleaseRef.current = false;
         s.lift.springTo(0, PRISM_SPRINGS.lift, nowSec);
       }
 
@@ -346,7 +376,7 @@ export function PrismSegmentedControl<T extends string>({
       }
     };
     rafIdRef.current = window.requestAnimationFrame(tick);
-  }, [applyFrame]);
+  }, [applyFrame, nowClockSec]);
 
   useLayoutEffect(() => {
     const el = trackRef.current;
@@ -510,20 +540,16 @@ export function PrismSegmentedControl<T extends string>({
       }
     }
 
-    const nowSec = performance.now() / 1000;
+    const nowSec = nowClockSec();
     if (!cancelled && wasDragging && p.velSamples.length >= 2) {
       const first = p.velSamples[0];
       const last = p.velSamples[p.velSamples.length - 1];
       const dt = last.t - first.t;
-      if (nowSec - last.t < 0.075 && dt > 0.008) {
+      if (nowSec - last.t < 0.085 && dt > 0.008) {
         const vx = (last.x - first.x) / dt;
         const sw = p.rectWidth / Math.max(options.length, 1);
-        const lead = (vx / Math.max(sw, 1)) * SEG_FLING_LEAD;
-        const projected = Math.round(s.pos.target + lead);
-        const flung = Math.max(
-          0,
-          Math.min(lastIdxRef.current, Math.max(p.pressedIdx - 1, Math.min(p.pressedIdx + 1, projected))),
-        );
+        const lead = Math.max(-2.6, Math.min(2.6, (vx / Math.max(sw, 1)) * 0.085));
+        const flung = Math.max(0, Math.min(lastIdxRef.current, Math.round(s.pos.value + lead)));
         if (flung !== finalIdx) {
           finalIdx = flung;
           tickedInGesture = true;
@@ -539,9 +565,16 @@ export function PrismSegmentedControl<T extends string>({
       applyFrame();
     } else {
       droppingRef.current = true;
+      dragReleaseRef.current = wasDragging;
       if (Math.abs(s.pos.target - finalIdx) > 1e-3 || wasDragging) {
-        s.pos.springTo(finalIdx, PRISM_SPRINGS.travel, nowSec);
+        s.pos.springTo(
+          finalIdx,
+          wasDragging ? PRISM_SPRINGS.release : PRISM_SPRINGS.travel,
+          nowSec,
+          11.5,
+        );
       }
+      applyFrame();
       startLoop();
     }
 
@@ -574,9 +607,17 @@ export function PrismSegmentedControl<T extends string>({
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0) return;
 
-    const nowSec = performance.now() / 1000;
+    const nowSec = nowClockSec();
     const pos = positionFromX(e.clientX, rect.left, rect.width);
     const idx = Math.max(0, Math.min(lastIdxRef.current, Math.round(pos)));
+
+    let capturedOnDown = false;
+    try {
+      el.setPointerCapture(e.pointerId);
+      capturedOnDown = true;
+    } catch {
+      // Ignore synthetic pointers
+    }
 
     pointerRef.current = {
       id: e.pointerId,
@@ -586,12 +627,13 @@ export function PrismSegmentedControl<T extends string>({
       rectWidth: rect.width,
       pressedIdx: idx,
       dragging: false,
-      captured: false,
+      captured: capturedOnDown,
       didTickOnMove: false,
       velSamples: [{ x: e.clientX, t: nowSec }],
     };
 
     droppingRef.current = false;
+    dragReleaseRef.current = false;
     if (!reducedMotion) {
       s.lift.springTo(1, PRISM_SPRINGS.lift, nowSec);
       s.pos.springTo(idx, PRISM_SPRINGS.travel, nowSec);
@@ -608,11 +650,23 @@ export function PrismSegmentedControl<T extends string>({
     const s = springsRef.current;
     if (!p || !s || p.id !== e.pointerId) return;
 
-    const nowSec = performance.now() / 1000;
+    const nowSec = nowClockSec();
     const dx = e.clientX - p.startX;
     const dy = e.clientY - p.startY;
 
-    p.velSamples.push({ x: e.clientX, t: nowSec });
+    const coalesced =
+      typeof e.nativeEvent.getCoalescedEvents === 'function'
+        ? e.nativeEvent.getCoalescedEvents()
+        : null;
+    if (coalesced && coalesced.length > 0) {
+      for (let i = 0; i < coalesced.length; i++) {
+        const ce = coalesced[i];
+        const ts = ce.timeStamp ? ce.timeStamp / 1000 : nowSec;
+        p.velSamples.push({ x: ce.clientX, t: Math.min(nowSec, Math.max(p.velSamples[p.velSamples.length - 1]?.t ?? ts, ts)) });
+      }
+    } else {
+      p.velSamples.push({ x: e.clientX, t: nowSec });
+    }
     while (p.velSamples.length > 2 && nowSec - p.velSamples[0].t > 0.1) {
       p.velSamples.shift();
     }
@@ -706,7 +760,7 @@ export function PrismSegmentedControl<T extends string>({
         onPointerMove={handlePointerMove}
         onPointerUp={(e) => finishDrag(e.pointerId, false)}
         onPointerCancel={(e) => finishDrag(e.pointerId, true)}
-        className="relative flex h-9 w-full touch-pan-y items-center overflow-visible"
+        className="relative flex h-9 w-full touch-none items-center overflow-visible"
       >
         {/* Layer 1: Single clean resting pill */}
         {hasDims && (

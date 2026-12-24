@@ -114,15 +114,13 @@ const LENS_GROWTH_X = 14;
 const LENS_GROWTH_Y = 8.5;
 const LENS_MAGNIFY = 0.17;
 const LIFT_SNAP = 0.94;
-const LIFT_RELEASE = 0.08;
 const JELLY_SPEED = 2.0;
 const JELLY_STRETCH = 0.22;
 const JELLY_BRAKE = 20.0;
 const JELLY_SQUASH = 0.16;
 const OVERDRAG_SLOTS = 0.35;
 const PULL_LIMIT_RATIO = 7 / 32;
-const FLING_PROJECTION_SEC = 0.1;
-const TOUCH_SLOP_PX = 6;
+const TOUCH_SLOP_PX = 4;
 const VERTICAL_CANCEL_SLOP_PX = 34;
 const LAST_INDEX = DOCK_COUNT - 1;
 
@@ -168,6 +166,16 @@ export function BottomDock({
   const isLightRef = useRef(isLightTheme);
   isLightRef.current = isLightTheme;
   const lastLiftedRef = useRef<boolean>(false);
+  const lastClockSecRef = useRef<number>(0);
+  const nowClockSec = useCallback((ms?: number) => {
+    const next = Math.max(lastClockSecRef.current, (ms ?? performance.now()) / 1000);
+    lastClockSecRef.current = next;
+    return next;
+  }, []);
+  const lastGlassEngineRef = useRef<string>('');
+  const lastNavZeroRef = useRef<boolean>(true);
+  const lastFallbackHiddenRef = useRef<boolean>(false);
+  const lastMagnifyHiddenRef = useRef<boolean>(false);
 
   useEffect(() => {
     if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
@@ -255,6 +263,7 @@ export function BottomDock({
     velSamples: VelSample[];
   } | null>(null);
   const droppingRef = useRef(false);
+  const dragReleaseRef = useRef(false);
   const glowAtRef = useRef({ x: 0 });
   const rafIdRef = useRef<number | null>(null);
   const suppressNextClickRef = useRef(false);
@@ -293,8 +302,10 @@ export function BottomDock({
     // 1. Edge rubber-band slide ONLY on overdrag
     if (navRef.current) {
       if (Math.abs(stretchPx) > 0.05) {
+        lastNavZeroRef.current = false;
         navRef.current.style.transform = `translate3d(${stretchPx.toFixed(2)}px, 0, 0)`;
-      } else if (navRef.current.style.transform !== 'translate3d(0px, 0px, 0px)') {
+      } else if (!lastNavZeroRef.current) {
+        lastNavZeroRef.current = true;
         navRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
       }
     }
@@ -360,31 +371,33 @@ export function BottomDock({
     const useLiveWebGL = Boolean(
       engine && engine.isReady && isUltraRef.current && !reducedMotionRef.current,
     );
-
-    // 7. Native crisp Retina DOM active content (shown at rest or as non-WebGL fallback)
-    if (innerTrackRef.current) {
-      const invSx = 1 / boxSx;
-      const invSy = 1 / boxSy;
-      const innerTx = fullLiftedW * 0.5 - lensCenterX * invSx;
-      const innerTy = fullLiftedH * 0.5 - H * 0.5 * invSy;
-      innerTrackRef.current.style.transform = `translate3d(${innerTx.toFixed(2)}px, ${innerTy.toFixed(2)}px, 0) scale(${invSx.toFixed(4)}, ${invSy.toFixed(4)})`;
-    }
+    const webglAlpha = useLiveWebGL ? smoothstep01(0.02, 0.24, liftClamped) : 0;
     const itemScale = 1 + LENS_MAGNIFY * liftClamped;
     const itemLiftY = -1.0 * liftClamped;
-    const itemTransform =
-      liftClamped > 0.004
-        ? `translate3d(0, ${itemLiftY.toFixed(2)}px, 0) scale(${itemScale.toFixed(4)})`
-        : 'translate3d(0, 0, 0)';
-    for (let i = 0; i < DOCK_COUNT; i++) {
-      const span = innerItemRefs.current[i];
-      if (span) span.style.transform = itemTransform;
+
+    // 7. Native crisp Retina DOM active content (skip invisible transforms once WebGL covers 100%)
+    if (!useLiveWebGL || webglAlpha < 0.995) {
+      if (innerTrackRef.current) {
+        const invSx = 1 / boxSx;
+        const invSy = 1 / boxSy;
+        const innerTx = fullLiftedW * 0.5 - lensCenterX * invSx;
+        const innerTy = fullLiftedH * 0.5 - H * 0.5 * invSy;
+        innerTrackRef.current.style.transform = `translate3d(${innerTx.toFixed(2)}px, ${innerTy.toFixed(2)}px, 0) scale(${invSx.toFixed(4)}, ${invSy.toFixed(4)})`;
+      }
+      const itemTransform =
+        liftClamped > 0.004
+          ? `translate3d(0, ${itemLiftY.toFixed(2)}px, 0) scale(${itemScale.toFixed(4)})`
+          : 'translate3d(0, 0, 0)';
+      for (let i = 0; i < DOCK_COUNT; i++) {
+        const span = innerItemRefs.current[i];
+        if (span) span.style.transform = itemTransform;
+      }
     }
 
-    // 8. Real-time prism_ui liquid_glass.frag WebGL Droplet Pass (0.15ms/frame, 0ms when idle!)
+    // 8. Real-time prism_ui liquid_glass.frag WebGL Droplet Pass (10-tap mipmap LOD, 0ms when idle!)
     const gVal = Math.max(0, s.glow.value);
     const glowStrength = gVal * gVal;
     if (useLiveWebGL && engine && webglCanvasRef.current) {
-      const webglAlpha = smoothstep01(0.0, 0.12, liftClamped);
       if (webglAlpha > 0.004) {
         engine.render({
           centerX: lensCenterX,
@@ -401,18 +414,35 @@ export function BottomDock({
       }
       webglCanvasRef.current.style.opacity = webglAlpha.toFixed(3);
       if (magnifyLayerRef.current) {
-        magnifyLayerRef.current.style.opacity = (1 - webglAlpha).toFixed(3);
+        const hideMag = webglAlpha >= 0.995;
+        if (!hideMag || !lastMagnifyHiddenRef.current) {
+          lastMagnifyHiddenRef.current = hideMag;
+          magnifyLayerRef.current.style.opacity = hideMag ? '0' : (1 - webglAlpha).toFixed(3);
+        }
       }
-      if (lensBackdropRef.current) lensBackdropRef.current.style.opacity = '0';
-      if (rimImgRef.current) rimImgRef.current.style.opacity = '0';
-      if (lensBoxRef.current) lensBoxRef.current.dataset.glassEngine = 'webgl-prism-frag';
+      if (!lastFallbackHiddenRef.current) {
+        lastFallbackHiddenRef.current = true;
+        if (lensBackdropRef.current) lensBackdropRef.current.style.opacity = '0';
+        if (rimImgRef.current) rimImgRef.current.style.opacity = '0';
+      }
+      if (lensBoxRef.current && lastGlassEngineRef.current !== 'webgl-prism-frag') {
+        lastGlassEngineRef.current = 'webgl-prism-frag';
+        lensBoxRef.current.dataset.glassEngine = 'webgl-prism-frag';
+      }
     } else {
       // Graceful non-WebGL fallback
       if (webglCanvasRef.current) webglCanvasRef.current.style.opacity = '0';
-      if (magnifyLayerRef.current) magnifyLayerRef.current.style.opacity = '1';
+      if (magnifyLayerRef.current) {
+        lastMagnifyHiddenRef.current = false;
+        magnifyLayerRef.current.style.opacity = '1';
+      }
+      lastFallbackHiddenRef.current = false;
       if (lensBackdropRef.current) lensBackdropRef.current.style.opacity = glassAlpha.toFixed(3);
       if (rimImgRef.current) rimImgRef.current.style.opacity = glassAlpha.toFixed(3);
-      if (lensBoxRef.current) lensBoxRef.current.dataset.glassEngine = 'compositor-sdf';
+      if (lensBoxRef.current && lastGlassEngineRef.current !== 'compositor-sdf') {
+        lastGlassEngineRef.current = 'compositor-sdf';
+        lensBoxRef.current.dataset.glassEngine = 'compositor-sdf';
+      }
     }
 
     // 9. Dock track subtle pointer touch-glow orb
@@ -428,17 +458,17 @@ export function BottomDock({
     }
   }, []);
 
-  // Single unified rAF loop reading performance.now() exclusively
+  // Single unified VSync-aligned rAF loop with monotonic clock
   const startLoop = useCallback(() => {
     if (rafIdRef.current !== null) return;
 
-    const tick = () => {
+    const tick = (rafMs: number) => {
       const s = springsRef.current;
       if (!s) {
         rafIdRef.current = null;
         return;
       }
-      const nowSec = performance.now() / 1000;
+      const nowSec = nowClockSec(rafMs);
 
       const lensActive = s.lens.step(nowSec);
       const liftActive = s.lift.step(nowSec);
@@ -452,19 +482,21 @@ export function BottomDock({
         const jellyTarget =
           JELLY_STRETCH * prismSaturate(Math.abs(vel) / JELLY_SPEED) -
           JELLY_SQUASH * prismSaturate(braking / JELLY_BRAKE);
-        if (Math.abs(jellyTarget - s.jelly.target) > 2e-3) {
+        if (Math.abs(jellyTarget - s.jelly.target) > 0.012) {
           s.jelly.springTo(jellyTarget, PRISM_SPRINGS.jelly, nowSec);
         }
       }
       const jellyActive = s.jelly.step(nowSec);
 
+      const releaseThreshold = dragReleaseRef.current ? 0.28 : 0.14;
       if (
         droppingRef.current &&
         pointerRef.current === null &&
-        s.lift.value >= LIFT_SNAP &&
-        Math.abs(s.lens.target - s.lens.value) <= LIFT_RELEASE
+        (dragReleaseRef.current || s.lift.value >= LIFT_SNAP) &&
+        Math.abs(s.lens.target - s.lens.value) <= releaseThreshold
       ) {
         droppingRef.current = false;
+        dragReleaseRef.current = false;
         s.lift.springTo(0, PRISM_SPRINGS.lift, nowSec);
       }
 
@@ -487,7 +519,7 @@ export function BottomDock({
     };
 
     rafIdRef.current = window.requestAnimationFrame(tick);
-  }, [applyVisualFrame]);
+  }, [applyVisualFrame, nowClockSec]);
 
   useLayoutEffect(() => {
     const el = trackRef.current;
@@ -585,7 +617,7 @@ export function BottomDock({
   useEffect(() => {
     const s = springsRef.current;
     if (!s || pointerRef.current !== null) return;
-    const nowSec = performance.now() / 1000;
+    const nowSec = nowClockSec();
     if (reducedMotion) {
       s.lens.jumpTo(activeIdx);
       s.lift.jumpTo(0);
@@ -599,7 +631,7 @@ export function BottomDock({
       droppingRef.current = true;
       startLoop();
     }
-  }, [activeIdx, reducedMotion, applyVisualFrame, startLoop]);
+  }, [activeIdx, reducedMotion, applyVisualFrame, nowClockSec, startLoop]);
 
   useEffect(() => {
     return () => {
@@ -640,21 +672,18 @@ export function BottomDock({
         }
       }
 
-      const nowSec = performance.now() / 1000;
+      const nowSec = nowClockSec();
       if (!canceled && wasDragging && p.velSamples.length >= 2) {
         const first = p.velSamples[0];
         const last = p.velSamples[p.velSamples.length - 1];
         const dt = last.t - first.t;
         const staleGap = nowSec - last.t;
-        if (staleGap < 0.075 && dt > 0.008) {
+        if (staleGap < 0.085 && dt > 0.008) {
           const vxPxPerSec = (last.x - first.x) / dt;
           const sw = p.rectWidth / DOCK_COUNT;
-          const leadSlots = (vxPxPerSec / Math.max(sw, 1)) * FLING_PROJECTION_SEC;
-          const projected = Math.round(s.lens.target + leadSlots);
-          const flung = Math.max(
-            0,
-            Math.min(LAST_INDEX, Math.max(p.pressedIndex - 1, Math.min(p.pressedIndex + 1, projected))),
-          );
+          const rawLead = (vxPxPerSec / Math.max(sw, 1)) * 0.085;
+          const clampedLead = Math.max(-2.6, Math.min(2.6, rawLead));
+          const flung = Math.max(0, Math.min(LAST_INDEX, Math.round(s.lens.value + clampedLead)));
           if (flung !== targetIdx) {
             targetIdx = flung;
             tickedInGesture = true;
@@ -676,12 +705,19 @@ export function BottomDock({
         applyVisualFrame();
       } else {
         droppingRef.current = true;
+        dragReleaseRef.current = wasDragging;
         if (Math.abs(s.lens.target - targetIdx) > 1e-3 || wasDragging) {
-          s.lens.springTo(targetIdx, PRISM_SPRINGS.travel, nowSec);
+          s.lens.springTo(
+            targetIdx,
+            wasDragging ? PRISM_SPRINGS.release : PRISM_SPRINGS.travel,
+            nowSec,
+            11.5,
+          );
         }
         s.stretch.springTo(0, PRISM_SPRINGS.press, nowSec);
         s.glow.springTo(0, PRISM_SPRINGS.glowOut, nowSec);
         s.glowSpread.springTo(1, PRISM_SPRINGS.glowOut, nowSec);
+        applyVisualFrame();
         startLoop();
       }
 
@@ -704,7 +740,7 @@ export function BottomDock({
         }
       }
     },
-    [applyVisualFrame, navigate, pathname, setScrubbingDom, startLoop],
+    [applyVisualFrame, dockItems, navigate, nowClockSec, pathname, setScrubbingDom, startLoop],
   );
 
   const handleTrackPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -725,9 +761,17 @@ export function BottomDock({
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0) return;
 
-    const nowSec = performance.now() / 1000;
+    const nowSec = nowClockSec();
     const pos = positionFromClientX(e.clientX, rect.left, rect.width);
     const idx = indexFromPosition(pos);
+
+    let capturedOnDown = false;
+    try {
+      el.setPointerCapture(e.pointerId);
+      capturedOnDown = true;
+    } catch {
+      // Ignore synthetic pointers
+    }
 
     pointerRef.current = {
       id: e.pointerId,
@@ -738,12 +782,13 @@ export function BottomDock({
       rectHeight: rect.height || 54,
       pressedIndex: idx,
       dragging: false,
-      captured: false,
+      captured: capturedOnDown,
       didTickOnMove: false,
       velSamples: [{ x: e.clientX, t: nowSec }],
     };
 
     droppingRef.current = false;
+    dragReleaseRef.current = false;
     glowAtRef.current = { x: e.clientX - rect.left };
 
     if (!reducedMotion) {
@@ -765,13 +810,25 @@ export function BottomDock({
     const s = springsRef.current;
     if (!p || !s || p.id !== e.pointerId) return;
 
-    const nowSec = performance.now() / 1000;
+    const nowSec = nowClockSec();
     const dx = e.clientX - p.startX;
     const dy = e.clientY - p.startY;
 
     glowAtRef.current = { x: e.clientX - p.rectLeft };
 
-    p.velSamples.push({ x: e.clientX, t: nowSec });
+    const coalesced =
+      typeof e.nativeEvent.getCoalescedEvents === 'function'
+        ? e.nativeEvent.getCoalescedEvents()
+        : null;
+    if (coalesced && coalesced.length > 0) {
+      for (let i = 0; i < coalesced.length; i++) {
+        const ce = coalesced[i];
+        const ts = ce.timeStamp ? ce.timeStamp / 1000 : nowSec;
+        p.velSamples.push({ x: ce.clientX, t: Math.min(nowSec, Math.max(p.velSamples[p.velSamples.length - 1]?.t ?? ts, ts)) });
+      }
+    } else {
+      p.velSamples.push({ x: e.clientX, t: nowSec });
+    }
     while (p.velSamples.length > 2 && nowSec - p.velSamples[0].t > 0.1) {
       p.velSamples.shift();
     }
@@ -921,7 +978,7 @@ export function BottomDock({
           onPointerMove={handleTrackPointerMove}
           onPointerUp={(e) => finishPointer(e.pointerId, false)}
           onPointerCancel={(e) => finishPointer(e.pointerId, true)}
-          className="relative flex flex-1 select-none touch-pan-y items-center justify-between overflow-visible"
+          className="relative flex flex-1 select-none touch-none items-center justify-between overflow-visible"
         >
           {/* Layer 1: Resting sunken glass platter */}
           {hasDims && (

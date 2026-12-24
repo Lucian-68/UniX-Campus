@@ -50,20 +50,33 @@ public class MainActivity extends BridgeActivity {
         dispatchWidgetRouteIntent(intent);
     }
 
+    private String pendingWidgetRoute;
+
     private void dispatchWidgetRouteIntent(Intent intent) {
         if (intent == null) return;
         String route = intent.getStringExtra(UniXTimetableWidgetProvider.EXTRA_UNIX_ROUTE);
         if (route == null || route.isEmpty() || !route.startsWith("/")) return;
-        String safeHash = "#" + route.replace("'", "");
-        if (getBridge() != null && getBridge().getWebView() != null) {
-            getBridge().getWebView().postDelayed(() -> {
-                if (getBridge() != null && getBridge().getWebView() != null) {
-                    getBridge().getWebView().evaluateJavascript(
-                        "window.location.hash='" + safeHash + "';",
-                        null
-                    );
-                }
-            }, 350);
-        }
+        pendingWidgetRoute = route.replace("'", "");
+        applyPendingWidgetRoute(350);
+        applyPendingWidgetRoute(1100);
+    }
+
+    private void applyPendingWidgetRoute(long delayMs) {
+        final String target = pendingWidgetRoute;
+        if (target == null || target.isEmpty()) return;
+        getWindow().getDecorView().postDelayed(() -> {
+            if (isFinishing() || isDestroyed() || pendingWidgetRoute == null) return;
+            String safeHash = "#" + target;
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                getBridge().getWebView().evaluateJavascript(
+                    "(function(){if(window.location.hash!=='" + safeHash + "'){window.location.hash='" + safeHash + "';return 'set';}return 'ok';})()",
+                    result -> {
+                        if (result != null && result.contains("ok")) {
+                            pendingWidgetRoute = null;
+                        }
+                    }
+                );
+            }
+        }, delayMs);
     }
 }

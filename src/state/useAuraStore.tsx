@@ -22,6 +22,10 @@ import { canAutoSyncBuct, syncAllBuctData, isBuctNativeAndroid, loadBuctSnapshot
 import { syncNativeTimetableWidget } from '../services/nativeWidgetBridge';
 import { mergeScopedCourses } from '../services/wiseduParsers';
 import {
+  extractClockRangeFromText,
+  resolveEventScheduleFromText,
+} from '../utils/singleEventSchedule';
+import {
   checkNotificationPermission,
   cancelManagedNativeNotifications,
   registerNotificationActionListener,
@@ -1196,6 +1200,7 @@ export interface AuraActionsContext {
   healConflict: (dayId: string, nodeId: string) => void;
   addCourse: (course: Omit<Course, 'id'> & { id?: string }) => Course;
   deleteCourse: (courseId: string) => void;
+  applyNwpuSchedule: (courses: ImportedCourse[], start: string, replace?: boolean) => void;
   applyBuctSchedule: (courses: ImportedCourse[], start: string, replace?: boolean) => void;
   applyWiseduSchedule: (schoolId: SchoolId, courses: ImportedCourse[], start: string, replace?: boolean) => void;
   importCourses: (imported: ImportedCourse[], mode?: 'merge' | 'replace') => number;
@@ -1247,6 +1252,7 @@ export interface AuraActionsContext {
   clearToast: () => void;
   selectDay: (dayId: string) => void;
   setWeekOffset: (nextOffset: number) => void;
+  getDaysForWeek: (targetWeekOffset: number) => TimelineDay[];
   selectFolio: (folioId: string) => void;
 }
 
@@ -1652,6 +1658,7 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
       }
       saveWorkspaceSyncMeta(userId, {
         cloudRevision: putRes.snapshot.revision,
+        cloudEtag: putRes.etag,
         dirty: false,
         lastCloudSyncAt: new Date().toISOString(),
       });
@@ -1727,6 +1734,7 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
           }
           saveWorkspaceSyncMeta(userId, {
             cloudRevision: res.snapshot.revision,
+            cloudEtag: res.etag,
             dirty: false,
             lastCloudSyncAt: new Date().toISOString(),
           });
@@ -1820,7 +1828,7 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
 
   const register = useCallback(
     async (input: { email: string; password: string; code: string; displayName: string }) => {
-      const account = await registerAuth(input);
+      const account = await registerAuth({ ...input, schoolId: getActiveSchoolId() });
       const normalized = toUserProfile(account);
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.removeItem(GUEST_ACTIVE_KEY);
@@ -1994,15 +2002,32 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
           });
         }
 
+        const combinedText = [
+          target.title,
+          target.newTime,
+          target.sourceLabel,
+          materials.find((m) => m.id === target.materialId)?.detail,
+          materials.find((m) => m.id === target.materialId)?.rawText,
+        ]
+          .filter(Boolean)
+          .join(' ');
+        const resolvedSchedule = resolveEventScheduleFromText({
+          text: combinedText,
+          weeks: target.weeks,
+          semesterStart,
+          fallbackWeekOffset: weekOffset,
+          fallbackWeekday: nextWeekday ?? 5,
+        });
+
         const newCourse: Course = {
           id: `aura-course-sync-${Date.now()}`,
           title: target.title,
           teacher: target.sourceLabel,
           room: target.location,
-          weekday: nextWeekday ?? 5,
+          weekday: resolvedSchedule.weekday,
           start: nextStart ?? '10:00',
           end: target.endTime ?? '11:40',
-          weeks: '1-20 周',
+          weeks: resolvedSchedule.weeks,
           tone: 'ink',
           courseCode: target.courseCode,
         };
@@ -2017,7 +2042,7 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
 
       triggerToast(`已核准「${target.title}」并写入时光轨`, 'emerald', true);
     },
-    [meta.proposals, triggerToast],
+    [materials, meta.proposals, semesterStart, triggerToast, weekOffset],
   );
 
   const dismissProposal = useCallback(
@@ -2158,12 +2183,22 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
         ...input,
         id: input.id || `aura-course-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       };
-      setCourses((prev) => [...prev, course]);
+      setCourses((prev) =>
+        prev.some((c) => c.id === course.id)
+          ? prev.map((c) => (c.id === course.id ? course : c))
+          : [...prev, course],
+      );
       const dayId = DAY_ID_SLUGS[Math.max(0, Math.min(6, course.weekday - 1))];
       if (dayId) {
         setMeta((prev) => ({ ...prev, activeDayId: dayId }));
       }
-      triggerToast(`已添加课程「${course.title}」`, 'emerald');
+      const singleWeekMatch = course.weeks.trim().match(/^(\d{1,2})\s*周$/);
+      triggerToast(
+        singleWeekMatch
+          ? `已添加「${course.title}」至第 ${singleWeekMatch[1]} 周课表`
+          : `已添加课程「${course.title}」`,
+        'emerald',
+      );
       return course;
     },
     [triggerToast],
@@ -2176,6 +2211,16 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
     },
     [triggerToast],
   );
+
+  const applyNwpuSchedule = useCallback((incoming: ImportedCourse[], start: string, replace = false) => {
+    if (!incoming.length) return;
+    setCourses((prev) => mergeScopedCourses(prev, incoming, 'nwpu-', replace));
+    if (parseLocalDate(start)) {
+      setSemesterStart(start);
+      const week = semesterWeekForDate(start, new Date()) ?? 1;
+      setWeekOffsetState(Math.max(0, Math.min(19, week - 1)));
+    }
+  }, []);
 
   const applyBuctSchedule = useCallback((incoming: ImportedCourse[], start: string, replace = false) => {
     if (!incoming.length) return;
@@ -2487,6 +2532,25 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
       const generatedTask = taskFromMaterial(material);
       const proposalId = `aura-prop-${Date.now()}`;
       const diffId = `aura-diff-${Date.now()}`;
+      const sourceText = [
+        material.title,
+        generatedTask.nodes[1]?.due,
+        material.rawText || material.detail,
+      ]
+        .filter(Boolean)
+        .join(' ');
+      const fallbackDayIdx = DAY_ID_SLUGS.indexOf(meta.activeDayId || 'thu-04');
+      const schedule = resolveEventScheduleFromText({
+        text: sourceText,
+        semesterStart,
+        fallbackWeekOffset: weekOffset,
+        fallbackWeekday: fallbackDayIdx >= 0 ? fallbackDayIdx + 1 : 4,
+      });
+      const clocks = extractClockRangeFromText(sourceText);
+      const targetDayId =
+        DAY_ID_SLUGS[Math.max(0, Math.min(6, schedule.weekday - 1))] ||
+        meta.activeDayId ||
+        'thu-04';
       const newProposal: ReviewProposal = {
         id: proposalId,
         courseCode: material.courseCode || 'NEW DOC',
@@ -2500,9 +2564,13 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
         sourceLabel: `依据：${channelLabel}解析`,
         folioId: material.id,
         confidence: material.status === '解析失败' ? 68 : 95,
-        targetDayId: meta.activeDayId || 'thu-04',
+        targetDayId,
         accentMood: material.status === '解析失败' ? 'amber' : 'cyan',
         materialId: material.id,
+        weekday: schedule.weekday,
+        startTime: clocks.start,
+        endTime: clocks.end,
+        weeks: schedule.weeks,
       };
       const newDiff: ReconcileDiffNode = {
         id: diffId,
@@ -2524,7 +2592,7 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
         reconcileDiffs: [newDiff, ...prev.reconcileDiffs],
       }));
     },
-    [meta.activeDayId],
+    [meta.activeDayId, semesterStart, weekOffset],
   );
 
   const triggerIntakeUpload = useCallback(
@@ -2718,6 +2786,19 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
     setWeekOffsetState(Math.max(0, Math.min(19, nextOffset)));
   }, []);
 
+  const getDaysForWeek = useCallback(
+    (targetWeekOffset: number): TimelineDay[] =>
+      buildTimelineDays(
+        courses,
+        materials,
+        semesterStart,
+        Math.max(0, Math.min(19, targetWeekOffset)),
+        meta.healedNodeIds,
+        meta.healedBranches,
+      ),
+    [courses, materials, meta.healedBranches, meta.healedNodeIds, semesterStart],
+  );
+
   const selectFolio = useCallback((folioId: string) => {
     setMeta((prev) => ({ ...prev, activeFolioId: folioId }));
   }, []);
@@ -2795,6 +2876,7 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
       healConflict,
       addCourse,
       deleteCourse,
+      applyNwpuSchedule,
       applyBuctSchedule,
       applyWiseduSchedule,
       importCourses,
@@ -2824,6 +2906,7 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
       clearToast,
       selectDay,
       setWeekOffset,
+      getDaysForWeek,
       selectFolio,
     }),
     [
@@ -2840,6 +2923,7 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
       dismissProposal,
       editProposal,
       healConflict,
+      applyNwpuSchedule,
       applyBuctSchedule,
       applyWiseduSchedule,
       importCourses,
@@ -2854,6 +2938,7 @@ export function AuraStoreProvider({ children }: Readonly<{ children: React.React
       selectDay,
       selectFolio,
       setWeekOffset,
+      getDaysForWeek,
       submitTaskFeedback,
       syncCloudWorkspaceNow,
       syncNotifications,

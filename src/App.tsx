@@ -2,7 +2,7 @@ import { MotionConfig } from 'motion/react';
 import { lazy, memo, startTransition, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AmbientAurora } from './components/AmbientAurora';
-import { BottomDock } from './components/BottomDock';
+import { BottomDock as RawBottomDock } from './components/BottomDock';
 import { LiquidGlassFilterDefs } from './components/LiquidGlassFilterDefs';
 import { QuickToast } from './components/QuickToast';
 import { SpatialTopBar } from './components/SpatialTopBar';
@@ -58,6 +58,7 @@ const MemoMeridianTimelinePage = memo(MeridianTimelinePage);
 const MemoCampusHubPage = memo(CampusHubPage);
 const MemoWalletVaultPage = memo(WalletVaultPage);
 const MemoPortalAuditPage = memo(PortalAuditPage);
+const BottomDock = memo(RawBottomDock);
 const MemoQuickAiDrawer = memo(QuickAiDrawer);
 const MemoAiEngineModal = memo(AiEngineModal);
 

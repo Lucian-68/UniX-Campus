@@ -7,6 +7,7 @@ import {
   Award,
   BookOpen,
   CalendarClock,
+  CalendarPlus,
   Check,
   ChevronRight,
   Compass,
@@ -37,7 +38,12 @@ import {
 import { requestOpenNwpuLogin } from '../services/nwpuPortal';
 import { requestOpenBuctLogin } from '../services/buctPortal';
 import { useAuraStore } from '../state/useAuraStore';
+import type { WiseduExamItem } from '../services/wiseduParsers';
 import { triggerSensory } from '../utils/sensory';
+import {
+  computeDefaultEndTime,
+  resolveSingleDateSchedule,
+} from '../utils/singleEventSchedule';
 
 const LazyNwpuCampusPage = lazy(() =>
   import('./NwpuCampusPage').then((m) => ({ default: m.NwpuCampusPage })),
@@ -60,7 +66,7 @@ function CampusSkeleton() {
 }
 
 function WiseduCampusSection({ school }: Readonly<{ school: SchoolManifest }>) {
-  const { workspace } = useAuraStore();
+  const { workspace, actions } = useAuraStore();
   const navigate = useNavigate();
   const [snapshot, setSnapshot] = useState<WiseduCampusSnapshot>(() => loadWiseduSnapshot(school.id));
   const [copiedDiag, setCopiedDiag] = useState(false);
@@ -90,6 +96,49 @@ function WiseduCampusSection({ school }: Readonly<{ school: SchoolManifest }>) {
     } catch {
       // Ignore clipboard failures
     }
+  };
+
+  const handleAddWiseduExamToTimeline = (exam: WiseduExamItem) => {
+    if (!exam.date || !exam.startTime) {
+      actions.triggerToast('考试日期或时间待定，请先核对教务安排', 'amber');
+      return;
+    }
+    const endTime = exam.endTime || computeDefaultEndTime(exam.startTime, 120);
+    const resolved = resolveSingleDateSchedule(exam.date, workspace.semesterStart);
+    if (!resolved.ok) {
+      actions.triggerToast('考试超出课表的 20 周范围，请核对开学日期', 'amber');
+      return;
+    }
+    const id = ['wisedu-exam', school.id, exam.courseName, exam.date, exam.startTime].join('|');
+    const title = `【考试】${exam.courseName}`;
+    const existing = workspace.courses.find(
+      (c) =>
+        c.id === id ||
+        (c.courseCode === 'EXAM' &&
+          c.title === title &&
+          c.weekday === resolved.weekday &&
+          c.start === exam.startTime),
+    );
+    if (existing && existing.weeks === resolved.weeks) {
+      actions.triggerToast(`这场考试已在第 ${resolved.week} 周课表中`, 'cyan');
+      return;
+    }
+    if (existing && existing.id !== id) {
+      actions.deleteCourse(existing.id);
+    }
+    actions.addCourse({
+      id,
+      title,
+      teacher: exam.seatNo ? `座位号 ${exam.seatNo}` : `${school.shortCode} 教务考务`,
+      room: exam.room || '考场待定',
+      weekday: resolved.weekday,
+      start: exam.startTime,
+      end: endTime,
+      weeks: resolved.weeks,
+      tone: 'soft',
+      courseCode: 'EXAM',
+    });
+    triggerSensory('confirm');
   };
 
   const SchoolIcon = school.dockIcon === 'cpu' ? Cpu : Landmark;
@@ -255,21 +304,44 @@ function WiseduCampusSection({ school }: Readonly<{ school: SchoolManifest }>) {
           )
         ) : snapshot.exams.length > 0 ? (
           <ul className="mt-3 divide-y divide-white/8">
-            {snapshot.exams.map((exam) => (
-              <li key={exam.id} className="py-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-xs font-medium text-on-surface">{exam.courseName}</span>
-                  {exam.seatNo && (
-                    <span className="shrink-0 rounded-full bg-amber-gold/15 px-2 py-0.5 font-mono text-[10px] text-amber-gold">
-                      座 {exam.seatNo}
-                    </span>
-                  )}
-                </div>
-                <p className="mt-0.5 text-[11px] text-on-surface-variant">
-                  {exam.examTime} · {exam.room}
-                </p>
-              </li>
-            ))}
+            {snapshot.exams.map((exam) => {
+              const resolvedBadge = exam.date
+                ? resolveSingleDateSchedule(exam.date, workspace.semesterStart)
+                : null;
+              const examId = ['wisedu-exam', school.id, exam.courseName, exam.date, exam.startTime].join('|');
+              const addedWeek =
+                resolvedBadge?.ok &&
+                workspace.courses.some((c) => c.id === examId && c.weeks === resolvedBadge.weeks)
+                  ? resolvedBadge.week
+                  : null;
+              return (
+                <li key={exam.id} className="py-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-medium text-on-surface">{exam.courseName}</span>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {exam.seatNo && (
+                        <span className="rounded-full bg-amber-gold/15 px-2 py-0.5 font-mono text-[10px] text-amber-gold">
+                          座 {exam.seatNo}
+                        </span>
+                      )}
+                      {!exam.finished && (
+                        <button
+                          type="button"
+                          onClick={() => handleAddWiseduExamToTimeline(exam)}
+                          className="inline-flex items-center gap-1 rounded-full border border-emerald-aurora/40 bg-emerald-aurora/15 px-2 py-0.5 text-[10px] font-medium text-emerald-aurora hover:bg-emerald-aurora/20"
+                        >
+                          <CalendarPlus className="h-3 w-3" />
+                          {addedWeek ? `已入第${addedWeek}周` : '入课表'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-on-surface-variant">
+                    {exam.examTime} · {exam.room}
+                  </p>
+                </li>
+              );
+            })}
           </ul>
         ) : (
           <div className="mt-3 rounded-2xl border border-dashed border-white/12 bg-white/[0.02] px-4 py-6 text-center">

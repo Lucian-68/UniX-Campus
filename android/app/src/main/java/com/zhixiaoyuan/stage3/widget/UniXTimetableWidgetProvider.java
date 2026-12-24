@@ -118,7 +118,7 @@ public class UniXTimetableWidgetProvider extends AppWidgetProvider {
             todayCal.set(Calendar.SECOND, 0);
             todayCal.set(Calendar.MILLISECOND, 0);
 
-            long diffDays = (todayCal.getTimeInMillis() - startCal.getTimeInMillis()) / 86_400_000L;
+            long diffDays = Math.round((todayCal.getTimeInMillis() - startCal.getTimeInMillis()) / 86_400_000.0d);
             if (diffDays < 0) return 1;
             return (int) (diffDays / 7L) + 1;
         } catch (Exception e) {

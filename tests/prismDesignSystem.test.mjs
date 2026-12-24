@@ -113,11 +113,30 @@ test("Prism × Apple HIG CSS tokens, Liquid Glass lens clip-tint, and SegmentedC
 
   // BottomDock crystal-clear compositor optical lens & analytical PrismSpring
   assert.match(dockTsx, /data-testid="liquid-lens-magnify-layer"/);
-  assert.match(dockTsx, /touch-pan-y/);
+  assert.match(dockTsx, /touch-none/, "BottomDock uses touch-none to avoid WebView vertical-scroll lag during horizontal drag");
+  assert.match(dockTsx, /getCoalescedEvents/);
   assert.match(dockTsx, /PrismSpring/);
   assert.match(dockTsx, /#prism-lens-content-optics/);
   assert.doesNotMatch(dockTsx, /mask:\s*`url\(#/, "Must not use SVG fragment mask on HTML (breaks Chromium < 120 Android WebView)");
   assert.doesNotMatch(segTsx, /mask:\s*`url\(#/, "SegmentedControl must not use SVG fragment mask on HTML");
+
+  // Branchless 10-tap WebGL droplet shader (no mipmaps -> zero black dashed ring on Adreno/Mali) & haptics cache
+  const [webglTs, hapticsJavaCheck] = await Promise.all([
+    readSrc("src/services/liquidGlassDropletWebGL.ts"),
+    readSrc("android/app/src/main/java/com/zhixiaoyuan/stage3/UniXHapticsPlugin.java"),
+  ]);
+  assert.doesNotMatch(webglTs, /LINEAR_MIPMAP_LINEAR/);
+  assert.doesNotMatch(webglTs, /generateMipmap/);
+  assert.doesNotMatch(webglTs, /if\s*\(\s*partLen\s*<=/);
+  assert.match(webglTs, /gl\.LINEAR/);
+  assert.match(hapticsJavaCheck, /lastHapticPrefCheckMs/);
+
+  // Verify release spring velocity clamp prevents forceful-flick whiplash
+  const flickSpring = new PrismSpring(2, 1e-3);
+  flickSpring.springTo(4, PRISM_SPRINGS.release, 0, 11.5);
+  assert.ok(Math.abs(flickSpring.velocity) <= 11.5, "springTo must clamp extreme initial velocity");
+  flickSpring.step(0.9);
+  assert.equal(flickSpring.value, 4, "release spring must settle cleanly onto target");
 
   // Verify PrismSpring analytical ODE convergence & velocity-preserving mid-flight retargeting
   const spring = new PrismSpring(0, 1e-3);
@@ -143,6 +162,10 @@ test("Prism × Apple HIG CSS tokens, Liquid Glass lens clip-tint, and SegmentedC
 
   // ProfileSheet Prism Appearance Studio (uses aria-pressed, keeping notification role="switch" unique)
   assert.match(profileTsx, /data-testid="prism-appearance-studio"/);
+  assert.match(profileTsx, /UniX v1\.1\.0/);
+  assert.match(profileTsx, /data-testid="profile-copyright-notice"[\s\S]*?bg-surface\/55/);
+  assert.match(indexCss, /:root\[data-prism-brightness='light'\]\s+\.bg-surface\\\/40/);
+  assert.match(indexCss, /\.timetable-grid-surface\s*\{/);
   const switchMatches = profileTsx.replace(/\/\*[\s\S]*?\*\//g, "").match(/role="switch"/g) ?? [];
   assert.equal(switchMatches.length, 1, "ProfileSheet must preserve exactly one role='switch'");
 

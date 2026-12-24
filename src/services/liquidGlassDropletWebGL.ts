@@ -93,8 +93,8 @@ uniform vec4 uStyle;
 uniform vec4 uGlow;
 
 const vec3 kLuma = vec3(0.2126, 0.7152, 0.0722);
-const float kLine = 0.67;
-const float kLineCap = 0.30;
+const float kLine = 0.55;
+const float kLineCap = 0.24;
 const float kEndShade = 3.0;
 const float kPartHold = 7.0;
 const float kPartReach = 11.0;
@@ -117,40 +117,15 @@ vec2 dpToSceneUv(vec2 dp) {
   return clamp(uv, vec2(0.002), vec2(0.998));
 }
 
-// 8-tap golden-angle Vogel disc matching liquid_glass.frag FROST_DISC for silky bevel blur
-vec4 sampleVogel(sampler2D tex, vec2 dp, float frostDp) {
-  if (frostDp <= 0.12) {
-    return texture2D(tex, dpToSceneUv(dp));
-  }
-  float reach = frostDp * 1.65;
-  vec4 sum = texture2D(tex, dpToSceneUv(dp)) * 0.24;
-  float total = 0.24;
-
-  // Precomputed golden-angle unit directions (cos/sin of i * 2.3999632) & sqrt radii
-  sum += texture2D(tex, dpToSceneUv(dp + vec2( 1.0000,  0.0000) * reach * 0.35)) * 0.14;
-  sum += texture2D(tex, dpToSceneUv(dp + vec2(-0.7374,  0.6755) * reach * 0.50)) * 0.12;
-  sum += texture2D(tex, dpToSceneUv(dp + vec2( 0.0875, -0.9962) * reach * 0.61)) * 0.11;
-  sum += texture2D(tex, dpToSceneUv(dp + vec2( 0.6088,  0.7934) * reach * 0.71)) * 0.10;
-  sum += texture2D(tex, dpToSceneUv(dp + vec2(-0.9848, -0.1736) * reach * 0.79)) * 0.09;
-  sum += texture2D(tex, dpToSceneUv(dp + vec2( 0.8434, -0.5373) * reach * 0.87)) * 0.08;
-  sum += texture2D(tex, dpToSceneUv(dp + vec2(-0.2588,  0.9659) * reach * 0.94)) * 0.06;
-  sum += texture2D(tex, dpToSceneUv(dp + vec2(-0.4617, -0.8870) * reach * 1.00)) * 0.06;
-  total += 0.76;
-  return sum / total;
-}
-
-// Continuous 5-wavelength spectral dispersion (R -> Y -> G -> C -> B) over a ground color!
-// Eliminates discrete 3-layer cutout look and yields genuine velvety FlClash optical rainbows.
-vec4 sampleSpectral(sampler2D tex, vec2 dp, vec2 partDp, float frostDp, vec3 groundRgb) {
-  float partLen = length(partDp);
-  if (partLen <= 0.06) {
-    return sampleVogel(tex, dp, frostDp);
-  }
-  vec4 sR = sampleVogel(tex, dp + partDp * 1.00, frostDp);
-  vec4 sY = sampleVogel(tex, dp + partDp * 0.50, frostDp);
-  vec4 sG = sampleVogel(tex, dp,                frostDp);
-  vec4 sC = sampleVogel(tex, dp - partDp * 0.50, frostDp);
-  vec4 sB = sampleVogel(tex, dp - partDp * 1.00, frostDp);
+// Branchless 5-tap spectral-frost sampling (ZERO mipmap derivatives -> ZERO black dashed ring on Adreno/Mali!).
+// Drops total fragment lookups from 90 taps/px down to 10 taps/px while preserving velvety FlClash rainbows.
+vec4 sampleSpectral(sampler2D tex, vec2 dp, vec2 partDp, vec2 perp, float frostDp, vec3 groundRgb) {
+  vec2 fOff = perp * (frostDp * 0.42);
+  vec4 sR = texture2D(tex, dpToSceneUv(dp + partDp * 1.00));
+  vec4 sY = texture2D(tex, dpToSceneUv(dp + partDp * 0.50 + fOff));
+  vec4 sG = texture2D(tex, dpToSceneUv(dp));
+  vec4 sC = texture2D(tex, dpToSceneUv(dp - partDp * 0.50 - fOff));
+  vec4 sB = texture2D(tex, dpToSceneUv(dp - partDp * 1.00));
 
   // Normalized CIE-like 5-band spectral integration summing strictly to (1, 1, 1)
   float rCh = sR.r * 0.64 + sY.r * 0.36;
@@ -178,14 +153,12 @@ void main() {
   centered.y = -centered.y;
 
   float dist = roundedBoxDistance(centered, halfSize, halfMinor);
-  // Crisp sub-pixel anti-aliased capsule silhouette mask
+  // Crisp sub-pixel anti-aliased capsule silhouette mask (branchless: no early discard -> safe tile-GPU quads)
   float aa = smoothstep(0.65, -0.55, dist);
-  if (aa <= 0.001) {
-    discard;
-  }
 
   float inset = max(-dist, 0.0);
   vec2 normal = roundedBoxNormal(centered, halfSize, halfMinor);
+  vec2 perp = vec2(-normal.y, normal.x);
   vec2 worldDp = uLens.xy + centered;
 
   float lift = clamp(uOpt.x, 0.0, 1.0);
@@ -218,7 +191,7 @@ void main() {
   vec2 bgPart = normal.yx * 0.5 * (6.8 * dispScale * lift) * partMask;
   vec3 defaultGround = isLight > 0.5 ? vec3(0.95, 0.965, 0.985) : vec3(0.11, 0.12, 0.145);
 
-  vec4 bgSample = sampleSpectral(uBackdropTex, worldDp + bgShift, bgPart, bgFrost, defaultGround);
+  vec4 bgSample = sampleSpectral(uBackdropTex, worldDp + bgShift, bgPart, perp, bgFrost, defaultGround);
   float bgAlpha = bgSample.a;
   vec3 bgColor = bgSample.rgb / max(bgAlpha, 0.001);
 
@@ -245,7 +218,7 @@ void main() {
   vec2 cPart = normal.yx * 0.5 * (3.6 * dispScale * lift) * partMask / max(mag, 0.5);
 
   // Pass 1's real refracted pixel serves as physical uGround for Pass 2's spectral parting!
-  vec4 fgSample = sampleSpectral(uContentTex, magWorldDp, cPart, cFrost, clamp(bgColor, 0.0, 1.0));
+  vec4 fgSample = sampleSpectral(uContentTex, magWorldDp, cPart, perp, cFrost, clamp(bgColor, 0.0, 1.0));
   float fgAlpha = clamp(fgSample.a, 0.0, 1.0);
   vec3 fgColor = fgSample.rgb / max(fgAlpha, 0.001);
   // Keep icon chroma crisp and vivid inside the clear dome
@@ -274,10 +247,10 @@ void main() {
     * (isLight > 0.5 ? 0.26 : 0.24) * lift;
   glass += (vec3(coverage) - glass) * sideMeniscus;
 
-  // Crisp 0.67dp outer dark Fresnel contour (liquid_glass.frag line 535-543)
+  // Subtle 0.55dp outer Fresnel contour matching FlClash clarity without harsh dark inner ring
   float lineMask = clamp((kLine - inset) / 0.65 + 0.5, 0.0, 1.0) * lift;
   if (lineMask > 0.001) {
-    float darken = isLight > 0.5 ? 0.36 : 0.54;
+    float darken = isLight > 0.5 ? 0.24 : 0.34;
     vec3 underRgb = bgColor * bgAlpha;
     vec3 darkRgb = max(underRgb - kLineCap * bgAlpha, 0.16 * underRgb);
     glass = mix(glass, mix(underRgb, darkRgb, darken), lineMask);
@@ -569,6 +542,7 @@ export class LiquidGlassDropletEngine {
   private ready = false;
   private disposed = false;
   private bakeToken = 0;
+  private lastParams: DropletRenderParams | null = null;
 
   private constructor(
     canvas: HTMLCanvasElement,
@@ -596,6 +570,21 @@ export class LiquidGlassDropletEngine {
     this.uOptLoc = gl.getUniformLocation(program, 'uOpt');
     this.uStyleLoc = gl.getUniformLocation(program, 'uStyle');
     this.uGlowLoc = gl.getUniformLocation(program, 'uGlow');
+
+    // Bind static GL state once
+    const isSeg = this.variant === 'segmented';
+    gl.useProgram(program);
+    if (this.uBackdropLoc) gl.uniform1i(this.uBackdropLoc, 0);
+    if (this.uContentLoc) gl.uniform1i(this.uContentLoc, 1);
+    if (this.uStyleLoc) {
+      gl.uniform4f(
+        this.uStyleLoc,
+        isSeg ? 0.88 : 1.0,
+        isSeg ? 0.92 : 1.08,
+        1.0,
+        isSeg ? 1.0 : 0.0,
+      );
+    }
   }
 
   static create(
@@ -732,26 +721,9 @@ export class LiquidGlassDropletEngine {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, fgCanvas);
 
     this.sceneRect = [-padX, -padY, trackW + padX * 2, trackH + padY * 2];
-    this.ready = true;
-    return true;
-  }
-
-  render(p: DropletRenderParams): void {
-    if (!this.ready || this.disposed) return;
-    const gl = this.gl;
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+    this.lastParams = null;
 
     gl.useProgram(this.program);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.backdropTex);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, this.contentTex);
-
-    if (this.uBackdropLoc) gl.uniform1i(this.uBackdropLoc, 0);
-    if (this.uContentLoc) gl.uniform1i(this.uContentLoc, 1);
-
     if (this.uSceneRectLoc) {
       gl.uniform4f(
         this.uSceneRectLoc,
@@ -761,6 +733,36 @@ export class LiquidGlassDropletEngine {
         this.sceneRect[3],
       );
     }
+
+    this.ready = true;
+    return true;
+  }
+
+  render(p: DropletRenderParams): void {
+    if (!this.ready || this.disposed) return;
+    const prev = this.lastParams;
+    if (
+      prev &&
+      Math.abs(p.centerX - prev.centerX) < 1e-4 &&
+      Math.abs(p.centerY - prev.centerY) < 1e-4 &&
+      Math.abs(p.lensW - prev.lensW) < 1e-4 &&
+      Math.abs(p.lensH - prev.lensH) < 1e-4 &&
+      Math.abs(p.lift - prev.lift) < 1e-4 &&
+      Math.abs(p.magnify - prev.magnify) < 1e-4 &&
+      Math.abs(p.contentOffsetY - prev.contentOffsetY) < 1e-4 &&
+      Math.abs(p.glowX - prev.glowX) < 1e-4 &&
+      Math.abs(p.glowStrength - prev.glowStrength) < 1e-4 &&
+      Math.abs(p.glowSpread - prev.glowSpread) < 1e-4
+    ) {
+      return;
+    }
+    this.lastParams = { ...p };
+
+    const gl = this.gl;
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
     if (this.uLensLoc) {
       gl.uniform4f(
         this.uLensLoc,
@@ -779,22 +781,11 @@ export class LiquidGlassDropletEngine {
         this.isLight ? 1.0 : 0.0,
       );
     }
-    if (this.uStyleLoc) {
-      const isSeg = this.variant === 'segmented';
-      gl.uniform4f(
-        this.uStyleLoc,
-        isSeg ? 0.88 : 1.0,
-        isSeg ? 0.92 : 1.08,
-        1.0,
-        isSeg ? 1.0 : 0.0,
-      );
-    }
     if (this.uGlowLoc) {
       const spreadPx = 18 + 64 * Math.max(0, p.glowSpread);
       gl.uniform4f(this.uGlowLoc, p.glowX, p.centerY, p.glowStrength, spreadPx);
     }
 
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 

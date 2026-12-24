@@ -91,7 +91,9 @@ export interface NwpuExamItem {
   date: string;
   startTime: string;
   endTime: string;
+  originalTime?: string;
   location: string;
+  seat?: string;
   finished: boolean;
 }
 
@@ -842,4 +844,168 @@ export function daysUntilExam(dateStr: string, now: Date = new Date()): number |
   const examUtc = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
   const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
   return Math.round((examUtc - todayUtc) / 86_400_000);
+}
+
+function isValidCalendarDate(year: number, month: number, day: number): boolean {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const d = new Date(year, month - 1, day);
+  return d.getFullYear() === year && d.getMonth() === month - 1 && d.getDate() === day;
+}
+
+function normalizeExamClock(raw: string): string {
+  const m = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(raw.trim().replace(/：/g, ':'));
+  if (!m) return '';
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return '';
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+function parseNwpuExamTimeParts(rawDate: string, rawStart: string, rawEnd: string, originalTime: string): {
+  date: string;
+  startTime: string;
+  endTime: string;
+  originalTime: string;
+} {
+  const combined = String(originalTime || `${rawDate} ${rawStart}${rawEnd ? `~${rawEnd}` : ''}`)
+    .trim()
+    .replace(/：/g, ':')
+    .replace(/[（(]周[一二三四五六日天][)）]/g, ' ')
+    .replace(/\s+/g, ' ');
+
+  let date = '';
+  const dateSource = `${String(rawDate || '').trim()} ${combined}`;
+  const dm = /(\d{4})\s*[-/年.]\s*(\d{1,2})\s*[-/月.]\s*(\d{1,2})\s*日?/.exec(dateSource);
+  if (dm) {
+    const y = Number(dm[1]);
+    const mo = Number(dm[2]);
+    const d = Number(dm[3]);
+    if (isValidCalendarDate(y, mo, d)) {
+      date = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+  }
+
+  let startTime = normalizeExamClock(String(rawStart || ''));
+  let endTime = normalizeExamClock(String(rawEnd || ''));
+
+  if (!startTime || !endTime) {
+    const rangeMatch = /(\d{1,2}:\d{2})(?::\d{2})?\s*(?:~|～|-|–|—|至)\s*(\d{1,2}:\d{2})(?::\d{2})?/.exec(combined);
+    if (rangeMatch) {
+      startTime = startTime || normalizeExamClock(rangeMatch[1]);
+      endTime = endTime || normalizeExamClock(rangeMatch[2]);
+    } else if (!startTime) {
+      const singleMatch = /(?:^|\s)(\d{1,2}:\d{2})(?::\d{2})?(?:\s|$)/.exec(combined);
+      if (singleMatch) {
+        startTime = normalizeExamClock(singleMatch[1]);
+      }
+    }
+  }
+
+  return {
+    date,
+    startTime,
+    endTime,
+    originalTime: combined || (date ? `${date}${startTime ? ` ${startTime}` : ''}` : '时间待定'),
+  };
+}
+
+function isExamEnded(item: { date: string; startTime: string; endTime: string; finished: boolean }, now: Date): boolean {
+  if (!item.date) return false;
+  const endClock = item.endTime || item.startTime || '23:59';
+  const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(item.date);
+  const cm = /^(\d{2}):(\d{2})$/.exec(endClock);
+  if (!dm || !cm) return Boolean(item.finished);
+  const endMs = new Date(
+    Number(dm[1]),
+    Number(dm[2]) - 1,
+    Number(dm[3]),
+    Number(cm[1]),
+    Number(cm[2]),
+  ).getTime();
+  return Number.isFinite(endMs) && endMs <= now.getTime();
+}
+
+/**
+ * Normalizes, deduplicates, and sorts NWPU exam rows (compatible with ~, -, 至,
+ * full-width colons, seconds, unscheduled/pending rows, and impossible-date guards).
+ */
+export function parseNwpuExamsRows(
+  rawRows: readonly unknown[],
+  now: Date = new Date(),
+): NwpuExamItem[] {
+  const byKey = new Map<string, NwpuExamItem>();
+
+  for (const raw of Array.isArray(rawRows) ? rawRows : []) {
+    if (!raw || typeof raw !== 'object') continue;
+    const row = raw as Record<string, unknown>;
+    const name = String(row.name ?? row.courseName ?? '').trim();
+    if (!name) continue;
+
+    const type = String(row.type ?? row.examType ?? '考试').trim() || '考试';
+    const rawDate = String(row.date ?? '');
+    const rawStart = String(row.startTime ?? '');
+    const rawEnd = String(row.endTime ?? '');
+    const rawOrig = String(row.originalTime ?? row.rawTime ?? '');
+    const time = parseNwpuExamTimeParts(rawDate, rawStart, rawEnd, rawOrig);
+
+    const location = String(row.location ?? '').replace(/\s+/g, ' ').trim();
+    const seat = String(row.seat ?? '').trim();
+    const finished = time.date
+      ? isExamEnded(
+          { date: time.date, startTime: time.startTime, endTime: time.endTime, finished: Boolean(row.finished) },
+          now,
+        )
+      : false;
+
+    const dedupKey = `${name}|${type}|${time.date || time.originalTime}|${time.startTime}`.toLowerCase();
+    const existing = byKey.get(dedupKey);
+    const candidate: NwpuExamItem = {
+      id: `nwpu-exam-${byKey.size + 1}-${time.date || 'pending'}`,
+      name,
+      type,
+      date: time.date,
+      startTime: time.startTime,
+      endTime: time.endTime,
+      originalTime: time.originalTime,
+      location: location || '考场待定',
+      ...(seat ? { seat } : {}),
+      finished,
+    };
+
+    if (!existing) {
+      byKey.set(dedupKey, candidate);
+    } else {
+      // Keep richer row when duplicate appears across default + semester endpoints
+      const betterLoc =
+        existing.location === '考场待定' && candidate.location !== '考场待定'
+          ? candidate.location
+          : existing.location;
+      byKey.set(dedupKey, {
+        ...existing,
+        date: existing.date || candidate.date,
+        startTime: existing.startTime || candidate.startTime,
+        endTime: existing.endTime || candidate.endTime,
+        location: betterLoc,
+        seat: existing.seat || candidate.seat,
+        finished: existing.date ? existing.finished : candidate.finished,
+      });
+    }
+  }
+
+  return Array.from(byKey.values())
+    .sort((a, b) => {
+      if (a.finished !== b.finished) return a.finished ? 1 : -1;
+      const aSched = Boolean(a.date);
+      const bSched = Boolean(b.date);
+      if (!a.finished && aSched !== bSched) return aSched ? -1 : 1;
+      if (aSched && bSched) {
+        const cmp = `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`);
+        return a.finished ? -cmp : cmp;
+      }
+      return a.name.localeCompare(b.name, 'zh-CN');
+    })
+    .map((item, idx) => ({
+      ...item,
+      id: `nwpu-exam-${idx + 1}-${item.date || 'pending'}`,
+    }));
 }

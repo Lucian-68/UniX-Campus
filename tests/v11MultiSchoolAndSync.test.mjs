@@ -353,11 +353,20 @@ test('Android MainActivity and Manifest wire WiseduPortalPlugin, UniXWidgetPlugi
   const mainAct = read('android/app/src/main/java/com/zhixiaoyuan/stage3/MainActivity.java');
   const manifest = read('android/app/src/main/AndroidManifest.xml');
   const wiseduJava = read('android/app/src/main/java/com/zhixiaoyuan/stage3/WiseduPortalPlugin.java');
+  const widgetJava = read('android/app/src/main/java/com/zhixiaoyuan/stage3/widget/UniXTimetableWidgetProvider.java');
+  const serverPy = read('auth-service/server.py');
 
   assert.match(mainAct, /registerPlugin\(WiseduPortalPlugin\.class\)/);
   assert.match(mainAct, /registerPlugin\(UniXWidgetPlugin\.class\)/);
+  assert.match(mainAct, /applyPendingWidgetRoute\(1100\)/);
   assert.match(manifest, /UniXTimetableWidgetProvider/);
   assert.match(manifest, /unix_timetable_widget_info/);
   assert.match(wiseduJava, /pendingWisedu = webView/);
   assert.match(wiseduJava, /wisedu-ehall\.js/);
+  assert.match(wiseduJava, /onPageCommitVisible/);
+  assert.match(wiseduJava, /KeyEvent\.KEYCODE_BACK/);
+  assert.match(widgetJava, /Math\.round\(/);
+  assert.doesNotMatch(serverPy, /"Access-Control-Allow-Origin",\s*"same-origin"/);
+  assert.match(serverPy, /isolation_level=None/);
+  assert.match(serverPy, /def cors_origin/);
 });

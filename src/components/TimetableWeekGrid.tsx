@@ -1,6 +1,5 @@
 import { AlertTriangle, CalendarDays, Clock, Layers, Sparkles } from 'lucide-react';
-import { motion, useReducedMotion } from 'motion/react';
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { resolveSeasonalBellPreset } from '../config/schoolRegistry';
 import { useActiveSchool } from '../hooks/useActiveSchool';
 import { isYouyiCampus } from '../services/nwpuParsers';
@@ -22,12 +21,20 @@ export interface TimetableWeekGridProps {
   readonly onSelectNode: (node: TimelineNode, day: TimelineDay) => void;
   readonly onSelectCourse?: (course: Course) => void;
   readonly onSwitchToTimeline: () => void;
+  readonly disableEntrance?: boolean;
+  readonly showWeekend?: boolean;
+  readonly onToggleWeekend?: () => void;
+  readonly showAllWeeks?: boolean;
+  readonly onToggleAllWeeks?: () => void;
+  readonly bellPresetId?: string;
+  readonly onCycleBellPreset?: () => void;
+  readonly paletteMap?: ReadonlyMap<string, number>;
 }
 
 const SECTION_ROW_HEIGHT = 36;
 const SHORT_WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
 
-export function TimetableWeekGrid({
+export const TimetableWeekGrid = memo(function TimetableWeekGrid({
   days,
   allCourses = [],
   activeDayId,
@@ -35,11 +42,19 @@ export function TimetableWeekGrid({
   onSelectNode,
   onSelectCourse,
   onSwitchToTimeline,
+  disableEntrance = false,
+  showWeekend: controlledShowWeekend,
+  onToggleWeekend,
+  showAllWeeks: controlledShowAllWeeks,
+  onToggleAllWeeks,
+  bellPresetId: controlledBellPresetId,
+  onCycleBellPreset,
+  paletteMap: controlledPaletteMap,
 }: Readonly<TimetableWeekGridProps>) {
-  const reducedMotion = useReducedMotion();
   const { school } = useActiveSchool();
 
-  const [showAllWeeks, setShowAllWeeks] = useState(false);
+  const [internalShowAllWeeks, setInternalShowAllWeeks] = useState(false);
+  const showAllWeeks = controlledShowAllWeeks ?? internalShowAllWeeks;
 
   // Auto-detect whether this week (or full semester when viewing all weeks) has Sat/Sun courses
   const hasWeekendCourses = useMemo(
@@ -61,14 +76,15 @@ export function TimetableWeekGrid({
     return total > 0 && youyiCount > total / 2;
   }, [days, school.id]);
 
-  const [showWeekend, setShowWeekend] = useState<boolean>(hasWeekendCourses);
+  const [internalShowWeekend, setInternalShowWeekend] = useState<boolean>(hasWeekendCourses);
   useEffect(() => {
-    if (hasWeekendCourses) {
-      setShowWeekend(true);
+    if (controlledShowWeekend === undefined && hasWeekendCourses) {
+      setInternalShowWeekend(true);
     }
-  }, [hasWeekendCourses]);
+  }, [controlledShowWeekend, hasWeekendCourses]);
+  const showWeekend = controlledShowWeekend ?? internalShowWeekend;
 
-  const [bellPresetId, setBellPresetId] = useState<string>(() => {
+  const [internalBellPresetId, setInternalBellPresetId] = useState<string>(() => {
     if (school.id === 'nwpu' && autoYouyi) {
       const month = new Date().getMonth() + 1;
       return month >= 5 && month <= 9 ? 'nwpu-youyi-summer' : 'nwpu-youyi-winter';
@@ -77,7 +93,8 @@ export function TimetableWeekGrid({
   });
 
   useEffect(() => {
-    setBellPresetId((prev) => {
+    if (controlledBellPresetId !== undefined) return;
+    setInternalBellPresetId((prev) => {
       if (school.bellPresets.some((p) => p.id === prev)) return prev;
       if (school.id === 'nwpu' && autoYouyi) {
         const month = new Date().getMonth() + 1;
@@ -85,7 +102,9 @@ export function TimetableWeekGrid({
       }
       return resolveSeasonalBellPreset(school).id;
     });
-  }, [autoYouyi, school]);
+  }, [autoYouyi, controlledBellPresetId, school]);
+
+  const bellPresetId = controlledBellPresetId ?? internalBellPresetId;
 
   const activeBellPreset = useMemo(
     () => school.bellPresets.find((p) => p.id === bellPresetId) ?? resolveSeasonalBellPreset(school),
@@ -99,11 +118,33 @@ export function TimetableWeekGrid({
   );
 
   const cycleBellPreset = () => {
+    if (onCycleBellPreset) {
+      onCycleBellPreset();
+      return;
+    }
     triggerSensory('tick');
     if (school.bellPresets.length <= 1) return;
     const idx = school.bellPresets.findIndex((p) => p.id === activeBellPreset.id);
     const next = school.bellPresets[(idx + 1) % school.bellPresets.length];
-    setBellPresetId(next.id);
+    setInternalBellPresetId(next.id);
+  };
+
+  const handleToggleAllWeeks = () => {
+    if (onToggleAllWeeks) {
+      onToggleAllWeeks();
+      return;
+    }
+    triggerSensory('tick');
+    setInternalShowAllWeeks((v) => !v);
+  };
+
+  const handleToggleWeekend = () => {
+    if (onToggleWeekend) {
+      onToggleWeekend();
+      return;
+    }
+    triggerSensory('tick');
+    setInternalShowWeekend((v) => !v);
   };
 
   const visibleDays = useMemo(
@@ -112,7 +153,8 @@ export function TimetableWeekGrid({
   );
 
   // Assign maximally distinct jewel-tone palettes across unique course titles in the semester
-  const weekPaletteMap = useMemo(() => {
+  const internalWeekPaletteMap = useMemo(() => {
+    if (controlledPaletteMap) return controlledPaletteMap;
     const normalizeTitle = (raw: string) =>
       String(raw || '')
         .replace(/^【[^】]+】/, '')
@@ -131,7 +173,8 @@ export function TimetableWeekGrid({
       map.set(name, idx % GRID_COURSE_PALETTES.length);
     });
     return map;
-  }, [allCourses, days]);
+  }, [allCourses, controlledPaletteMap, days]);
+  const weekPaletteMap = controlledPaletteMap ?? internalWeekPaletteMap;
 
   // Build placed grid blocks per visible day and keep node/course lookup maps
   const dayColumns = useMemo(() => {
@@ -243,15 +286,12 @@ export function TimetableWeekGrid({
   };
 
   return (
-    <motion.div
-      data-testid="timetable-week-grid"
-      initial={reducedMotion ? false : { opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-      className="mt-2 space-y-2"
+    <div
+      data-testid={disableEntrance ? undefined : 'timetable-week-grid'}
+      className="space-y-2"
     >
       {/* Compact Grid Control Bar */}
-      <div className="kinetic-glass flex items-center justify-between gap-1 rounded-2xl border border-white/15 px-2.5 py-2">
+      <div className="timetable-grid-bar flex items-center justify-between gap-1 rounded-2xl px-2.5 py-2">
         <div className="flex min-w-0 items-center gap-1 font-mono text-[10px] tabular-nums">
           <CalendarDays className="h-3.5 w-3.5 shrink-0 text-cyan-aurora" />
           <span className="truncate text-on-surface">
@@ -279,10 +319,7 @@ export function TimetableWeekGrid({
               type="button"
               data-testid="grid-all-weeks-toggle"
               aria-pressed={showAllWeeks}
-              onClick={() => {
-                triggerSensory('tick');
-                setShowAllWeeks((v) => !v);
-              }}
+              onClick={handleToggleAllWeeks}
               className={`inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 font-mono text-[9px] font-medium transition-colors ${
                 showAllWeeks
                   ? 'border-emerald-aurora/45 bg-emerald-aurora/15 text-emerald-aurora'
@@ -309,10 +346,7 @@ export function TimetableWeekGrid({
             type="button"
             data-testid="grid-weekend-toggle"
             aria-pressed={showWeekend}
-            onClick={() => {
-              triggerSensory('tick');
-              setShowWeekend((v) => !v);
-            }}
+            onClick={handleToggleWeekend}
             className={`rounded-full border px-1.5 py-0.5 font-mono text-[9px] font-medium transition-colors ${
               showWeekend
                 ? 'border-cyan-aurora/45 bg-cyan-aurora/15 text-cyan-aurora'
@@ -324,8 +358,8 @@ export function TimetableWeekGrid({
         </div>
       </div>
 
-      {/* Obsidian Glass 13-Section Weekly Matrix */}
-      <div className="kinetic-glass-strong relative overflow-hidden rounded-[22px] border border-specular-border shadow-monolith">
+      {/* Obsidian 13-Section Weekly Matrix (zero backdrop-filter / zero nested GPU layer) */}
+      <div className="timetable-grid-surface relative overflow-hidden rounded-[22px]">
         {/* Sticky Weekday Header Strip */}
         <div className="flex border-b border-white/10 bg-surface-elevated/90">
           <div className="flex w-[34px] shrink-0 flex-col items-center justify-center border-r border-white/10 py-2 font-mono text-[9px] font-semibold text-cyan-aurora">
@@ -502,7 +536,7 @@ export function TimetableWeekGrid({
                           left: `calc(${leftPct}% + ${split5Day ? 1 : 2}px)`,
                           width: `calc(${widthPct}% - ${split5Day ? 2 : 4}px)`,
                         }}
-                        className={`group absolute z-10 flex flex-col justify-between overflow-hidden rounded-[9px] border text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-sm transition-transform active:scale-[0.96] ${
+                        className={`group absolute z-10 flex flex-col justify-between overflow-hidden rounded-[9px] border text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] transition-transform active:scale-[0.96] ${
                           isInactiveWeek
                             ? 'border-dashed border-white/25 bg-white/5 text-on-surface-variant opacity-75'
                             : block.hasConflict
@@ -603,6 +637,6 @@ export function TimetableWeekGrid({
           )}
         </div>
       </div>
-    </motion.div>
+    </div>
   );
-}
+});

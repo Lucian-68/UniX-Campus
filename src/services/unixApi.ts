@@ -148,7 +148,7 @@ export type CloudWorkspaceSnapshot = {
 };
 
 export type CloudWorkspacePutResult =
-  | { status: "ok"; snapshot: CloudWorkspaceSnapshot }
+  | { status: "ok"; snapshot: CloudWorkspaceSnapshot; etag?: string }
   | { status: "conflict"; serverSnapshot: CloudWorkspaceSnapshot };
 
 export class UnixApiError extends Error {
@@ -308,6 +308,7 @@ export async function registerAuth(input: {
   password: string;
   code: string;
   displayName: string;
+  schoolId?: string;
 }): Promise<AuthUser> {
   const result = await authRequest<{ user: AuthUser }>("/api/v1/auth/register", {
     method: "POST",
@@ -421,7 +422,11 @@ export async function putCloudWorkspace(
           retryable: res.status >= 500,
         });
       }
-      return { status: "ok", snapshot: res.data as CloudWorkspaceSnapshot };
+      return {
+        status: "ok",
+        snapshot: res.data as CloudWorkspaceSnapshot,
+        etag: res.headers?.etag || res.headers?.ETag,
+      };
     }
     const response = await fetch(`${AUTH_BASE}/api/v1/workspace`, {
       method: "PUT",
@@ -439,7 +444,11 @@ export async function putCloudWorkspace(
       }
     }
     const snapshot = await readJson<CloudWorkspaceSnapshot>(response);
-    return { status: "ok", snapshot };
+    return {
+      status: "ok",
+      snapshot,
+      etag: response.headers.get("etag") ?? undefined,
+    };
   } finally {
     timeout.cleanup();
   }

@@ -18,6 +18,7 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -400,6 +401,14 @@ public class WiseduPortalPlugin extends Plugin {
                 }
 
                 @Override
+                public void onPageCommitVisible(WebView view, String url) {
+                    super.onPageCommitVisible(view, url);
+                    if (url != null && !isCasLoginUrl(url) && isAuthenticatedPortalPage(url, portalBaseUrl, allowedHosts)) {
+                        view.evaluateJavascript(buildObserverScript(), null);
+                    }
+                }
+
+                @Override
                 public void onPageFinished(WebView view, String url) {
                     super.onPageFinished(view, url);
                     if (url == null) return;
@@ -466,6 +475,15 @@ public class WiseduPortalPlugin extends Plugin {
                     authenticated.set(true);
                 }
                 dialog.dismiss();
+            });
+            dialog.setOnKeyListener((d, keyCode, event) -> {
+                if (keyCode == KeyEvent.KEYCODE_BACK
+                        && event.getAction() == KeyEvent.ACTION_UP
+                        && webView.canGoBack()) {
+                    webView.goBack();
+                    return true;
+                }
+                return false;
             });
             dialog.setOnCancelListener(d -> authenticated.set(false));
             dialog.setOnDismissListener(d -> finishAndResolve.run());

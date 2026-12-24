@@ -135,6 +135,7 @@ export interface ReviewProposal {
   weekday?: number;
   startTime?: string;
   endTime?: string;
+  weeks?: string;
 }
 
 export interface ConflictBranch {

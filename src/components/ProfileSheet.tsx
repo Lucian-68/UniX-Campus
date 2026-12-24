@@ -1053,10 +1053,10 @@ export const ProfileSheet = memo(function ProfileSheet({
                   {/* Copyright & Open-Source License Attribution */}
                   <div
                     data-testid="profile-copyright-notice"
-                    className="rounded-2xl border border-white/8 bg-surface/40 px-3 py-2 text-center text-[10px] leading-relaxed text-on-surface-muted"
+                    className="rounded-2xl border border-white/10 bg-surface/55 px-3 py-2 text-center text-[10px] leading-relaxed text-on-surface-muted"
                   >
                     <p className="font-mono text-[10px] text-on-surface-variant">
-                      UniX v1.0.0 · © 2026 moming-Q · GNU GPL-3.0
+                      UniX v1.1.0 · © 2026 moming-Q · GNU GPL-3.0
                     </p>
                     <p className="mt-0.5 text-[9.5px] opacity-80">
                       开源仓库 github.com/moming-Q/UniX-Campus · 光学参考 prism_ui (GPL-3.0) · 非高校官方应用

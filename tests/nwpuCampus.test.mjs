@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
+import vm from "node:vm";
 import {
   compactWeekNumbers,
   computeWeightedAverage,
@@ -9,6 +10,7 @@ import {
   NWPU_YOUYI_SUMMER_SECTIONS,
   parseNwpuBusData,
   parseNwpuElectricity,
+  parseNwpuExamsRows,
   parseNwpuGradesBundle,
   parseNwpuPrintDataCourses,
   parseNwpuStudentProfile,
@@ -208,10 +210,11 @@ test("parseNwpuGradesBundle, parseNwpuElectricity, parseNwpuBusData, and parseNw
 });
 
 test("DeepSeek vision block is removed and NwpuPortalPlugin is wired into Android MainActivity", async () => {
-  const [aiProvider, mainActivity, nwpuJava] = await Promise.all([
+  const [aiProvider, mainActivity, nwpuJava, nwpuAsset] = await Promise.all([
     readSrc("src/services/aiProvider.ts"),
     readSrc("android/app/src/main/java/com/zhixiaoyuan/stage3/MainActivity.java"),
     readSrc("android/app/src/main/java/com/zhixiaoyuan/stage3/NwpuPortalPlugin.java"),
+    readSrc("android/app/src/main/assets/nwpu-jwxt.js"),
   ]);
 
   assert.doesNotMatch(aiProvider, /当前所选 DeepSeek 纯文本模型不支持识别图片/);
@@ -220,13 +223,185 @@ test("DeepSeek vision block is removed and NwpuPortalPlugin is wired into Androi
   assert.match(nwpuJava, /@CapacitorPlugin\(name = "NwpuPortal"\)/);
   assert.match(nwpuJava, /token\.nwpu\.edu\.cn/);
   assert.match(nwpuJava, /axxt\.nwpu\.edu\.cn/);
-  assert.match(nwpuJava, /jwxt\.nwpu\.edu\.cn/);
+  assert.match(nwpuJava, /jwxt\.nwpu\.edu\.cn\/student\/sso-login/);
+  assert.match(nwpuJava, /x-id-token/);
+  assert.match(nwpuJava, /nwpu-jwxt\.js/);
+  assert.match(nwpuJava, /handleOnDestroy/);
   assert.match(nwpuJava, /UUID\.randomUUID\(\)/);
   assert.match(nwpuJava, /validateAndSaveToken/);
   assert.match(nwpuJava, /syncNetworkFee/);
-  assert.match(nwpuJava, /get-account-login-info/);
-  assert.match(nwpuJava, /student-info\/info\//);
   assert.match(nwpuJava, /zizhu\.nwpu\.edu\.cn:8900\/home/);
+  assert.match(nwpuAsset, /get-account-login-info/);
+  assert.match(nwpuAsset, /student-info\/info\//);
+  assert.match(nwpuAsset, /examFetchOk/);
+  // syncSchedule must never clear the freshly acquired 30-day idToken on axxt failure
+  const syncScheduleBlock =
+    nwpuJava.match(/public void syncSchedule\(PluginCall call\)[\s\S]*?public void syncJwxtBundle/)?.[0] ?? "";
+  assert.ok(syncScheduleBlock.length > 0, "syncSchedule method must exist");
+  assert.doesNotMatch(syncScheduleBlock, /clearToken\(prefs\)/);
+});
+
+test("parseNwpuExamsRows handles diverse formats, pending exams, invalid dates, dedup, and dynamic completion", () => {
+  const rows = parseNwpuExamsRows(
+    [
+      { name: "空气动力学 A", type: "期末", date: "2026-12-28", startTime: "14:00", endTime: "16:00", location: "教西 D204", finished: false },
+      { name: "飞行器结构力学", type: "期末", originalTime: "2026年12月25日（周五） 08：30:00至10：30:00", location: "启真楼 302" },
+      { name: "自动控制原理", type: "补考", originalTime: "2026/12/29 19:00-20:40", location: "老图 108" },
+      { name: "毕业设计答辩", type: "答辩", originalTime: "时间待定", location: "" },
+      { name: "非法日期考试", type: "考试", originalTime: "2026-02-30 08:00~10:00", location: "待定" },
+      { name: "空气动力学 A", type: "期末", date: "2026-12-28", startTime: "14:00", endTime: "16:00", location: "考场待定" },
+    ],
+    new Date(2026, 11, 25, 10, 30),
+  );
+
+  // Deduplicated from 6 down to 5 (air dynamics merged, pending & invalid date kept safely without crashing)
+  assert.equal(rows.length, 5);
+  // Upcoming scheduled come first
+  assert.equal(rows[0].name, "空气动力学 A");
+  assert.equal(rows[0].location, "教西 D204");
+  assert.equal(rows[0].finished, false);
+  assert.equal(rows[1].name, "自动控制原理");
+  assert.equal(rows[1].date, "2026-12-29");
+  assert.equal(rows[1].startTime, "19:00");
+  assert.equal(rows[1].endTime, "20:40");
+  // Unscheduled / invalid date stay unscheduled & unfinished
+  const pending = rows.find((r) => r.name === "毕业设计答辩");
+  assert.ok(pending);
+  assert.equal(pending.date, "");
+  assert.equal(pending.finished, false);
+  const invalidDate = rows.find((r) => r.name === "非法日期考试");
+  assert.ok(invalidDate);
+  assert.equal(invalidDate.date, "");
+  assert.equal(invalidDate.finished, false);
+  // Ended at exact minute 10:30
+  const ended = rows.find((r) => r.name === "飞行器结构力学");
+  assert.ok(ended);
+  assert.equal(ended.date, "2026-12-25");
+  assert.equal(ended.finished, true);
+});
+
+test("assets/nwpu-jwxt.js harvests 5+ exams across formats & alternate tables in VM under poisoned Array.prototype", async () => {
+  const code = await readSrc("android/app/src/main/assets/nwpu-jwxt.js");
+  const seenHeaders = [];
+
+  class FakeEl {
+    constructor(text = "", cls = "", map = {}) {
+      this.textContent = text;
+      this.className = cls;
+      this.classList = { contains: (c) => cls.split(/\s+/).includes(c) };
+      this._map = map;
+      this.parentElement = null;
+    }
+    querySelector(sel) {
+      return this._map[sel] ?? null;
+    }
+    querySelectorAll(sel) {
+      const val = this._map[sel];
+      return Array.isArray(val) ? val : val ? [val] : [];
+    }
+  }
+
+  function makeExamRow({ name, type, time, loc, finished = false, useSpan = true }) {
+    const timeEl = new FakeEl(time, "time");
+    const locSpan = new FakeEl(loc);
+    const parent = new FakeEl("", "", { "div:not(.time) span": [locSpan] });
+    timeEl.parentElement = parent;
+    const tagEl = new FakeEl(type, "tag-span");
+    const nameTd = new FakeEl(useSpan ? `${name} ${type}` : `${name} ${type}`, "", {
+      "span:not(.tag-span):not(.badge):not(.exam-type)": useSpan ? new FakeEl(name) : null,
+      ".tag-span, .badge, .exam-type": tagEl,
+    });
+    const idxTd = new FakeEl("1");
+    const locTd = new FakeEl(loc);
+    const tr = new FakeEl(`${name} ${type} ${time} ${loc}${finished ? " 已结束" : ""}`, finished ? "finished" : "", {
+      ".time": timeEl,
+      ".tag-span, .badge, .exam-type": tagEl,
+      td: [idxTd, nameTd, locTd],
+    });
+    return tr;
+  }
+
+  const defaultExamRows = [
+    makeExamRow({ name: "空气动力学 A", type: "期末", time: "2026-12-28 14:00 ~ 16:00", loc: "教西 D204" }),
+    makeExamRow({ name: "飞行器结构力学", type: "期末", time: "2026-12-30 08:30 ~ 10:30", loc: "启真楼 302" }),
+  ];
+  const semExamRows = [
+    makeExamRow({ name: "自动控制原理", type: "期末", time: "2027-01-04 09:00-11:00", loc: "教东 A105", useSpan: false }),
+    makeExamRow({ name: "微积分（下）", type: "期中", time: "2027年01月06日 14:00至16:00", loc: "长安 教西 B101" }),
+    makeExamRow({ name: "航空实验考核", type: "考查", time: "时间待定", loc: "航空楼 102" }),
+  ];
+
+  const fakeFetch = async (url, init) => {
+    seenHeaders.push({ url, headers: init?.headers || {} });
+    if (url.includes("/grade/sheet/")) {
+      return {
+        ok: true,
+        status: 200,
+        url,
+        text: async () => `<input id="studentId" value="12345" />`,
+        json: async () => ({}),
+      };
+    }
+    if (url.includes("/student/for-std/course-table/semester/")) {
+      return { ok: true, status: 200, url, json: async () => ({ studentTableVm: { activities: [] } }), text: async () => "" };
+    }
+    if (url.includes("/student/for-std/course-table")) {
+      const sems = JSON.stringify([{ id: 42, startDate: "2026-09-07", endDate: "2027-01-20" }]).replace(/"/g, '\\"');
+      return {
+        ok: true,
+        status: 200,
+        url,
+        text: async () => `var semesters = JSON.parse('${sems}');`,
+        json: async () => ({}),
+      };
+    }
+    if (url.includes("/exam-arrange/info/12345?semester=42")) {
+      return { ok: true, status: 200, url, text: async () => "SEM_EXAMS", json: async () => ({}) };
+    }
+    if (url.includes("/exam-arrange/info/12345")) {
+      return { ok: true, status: 200, url, text: async () => "DEFAULT_EXAMS", json: async () => ({}) };
+    }
+    return { ok: true, status: 200, url, json: async () => ({}), text: async () => "" };
+  };
+
+  class FakeDOMParser {
+    parseFromString(html) {
+      return {
+        querySelectorAll(sel) {
+          if (html === "DEFAULT_EXAMS" && sel === "#exams tbody tr") return defaultExamRows;
+          if (html === "SEM_EXAMS" && sel === "table tbody tr") return semExamRows;
+          return [];
+        },
+      };
+    }
+  }
+
+  const poison = `
+    Array.prototype.filter = function(fn) {
+      const out = [];
+      for (let i = 0; i < this.length; i++) if (fn(i, this[i], this)) out.push(this[i]);
+      return out;
+    };
+    Array.prototype.some = function(fn) {
+      for (let i = 0; i < this.length; i++) if (fn(i, this[i], this)) return true;
+      return false;
+    };
+  `;
+
+  const result = await vm.runInNewContext(`${poison}(${code}\n)({ token: "test-token" });`, {
+    fetch: fakeFetch,
+    DOMParser: FakeDOMParser,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    URLSearchParams,
+    encodeURIComponent,
+  });
+
+  assert.equal(result.phase, "done");
+  assert.equal(result.examFetchOk, true);
+  assert.equal(result.examRows.length, 5);
+  assert.ok(seenHeaders.every((h) => h.headers["x-id-token"] === "test-token" && h.headers["x-cas-token"] === "test-token"));
 });
 
 test("multi-source parseNwpuStudentProfile merges accountInfo, studentInfoKv, and schedulePrintData when stdInfo lacks name", () => {
@@ -325,9 +500,10 @@ test("TimetableWeekGrid helpers map NWPU sections accurately, split conflicting 
 });
 
 test("NwpuCampusPage puts network fee inside utilities card below electricity, and MeridianTimelinePage includes view switcher", async () => {
-  const [campusPage, timelinePage] = await Promise.all([
+  const [campusPage, timelinePage, weekGrid] = await Promise.all([
     readSrc("src/pages/NwpuCampusPage.tsx"),
     readSrc("src/pages/MeridianTimelinePage.tsx"),
+    readSrc("src/components/TimetableWeekGrid.tsx"),
   ]);
   const elecIdx = campusPage.indexOf("宿舍剩余电量");
   const netfeeIdx = campusPage.indexOf('data-testid="nwpu-netfee-row"');
@@ -338,4 +514,11 @@ test("NwpuCampusPage puts network fee inside utilities card below electricity, a
   assert.match(timelinePage, /(?:data-testid=|testId:\s*)['"]view-mode-timeline-btn['"]/);
   assert.match(timelinePage, /(?:data-testid=|testId:\s*)['"]view-mode-grid-btn['"]/);
   assert.match(timelinePage, /<TimetableWeekGrid/);
+  assert.match(timelinePage, /weekAnimRef/);
+  assert.match(timelinePage, /overflow-x-clip/);
+  assert.match(timelinePage, /showWeekend=\{gridShowWeekend\}/);
+
+  assert.match(weekGrid, /memo\(function TimetableWeekGrid/);
+  assert.doesNotMatch(weekGrid, /backdrop-blur-sm/);
+  assert.doesNotMatch(weekGrid, /className="mt-2 space-y-2"/);
 });

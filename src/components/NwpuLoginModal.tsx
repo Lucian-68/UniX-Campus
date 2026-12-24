@@ -145,10 +145,7 @@ export function NwpuLoginModal({
     });
 
     if (autoImportSchedule && syncRes.courses.length > 0) {
-      actions.importCourses(syncRes.courses, 'replace');
-      if (syncRes.semesterStart) {
-        actions.updateSemesterStart(syncRes.semesterStart);
-      }
+      actions.applyNwpuSchedule(syncRes.courses, syncRes.semesterStart);
     }
 
     const syncedName = syncRes.snapshot.profile.name?.trim() || '';

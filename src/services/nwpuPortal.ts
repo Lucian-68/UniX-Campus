@@ -4,6 +4,7 @@ import {
   mergeAxxtWeeklyItems,
   parseNwpuBusData,
   parseNwpuElectricity,
+  parseNwpuExamsRows,
   parseNwpuGradesBundle,
   parseNwpuPrintDataCourses,
   parseNwpuStudentProfile,
@@ -67,6 +68,7 @@ interface NwpuPortalPluginInterface {
     gpaResponse?: unknown;
     rankResponse?: unknown;
     examRows?: Array<Record<string, unknown>>;
+    examFetchOk?: boolean;
     scheduleSemester?: Record<string, unknown> | null;
     schedulePrintData?: Record<string, unknown> | null;
   }>;
@@ -127,6 +129,10 @@ export interface NwpuCampusSnapshot {
 }
 
 const STORAGE_KEY = 'unix_nwpu_campus_snapshot_v2';
+
+// Concurrency generation & serial guards (mirrors PR #1 BUCT & Wisedu resilience model)
+let nwpuSessionGeneration = 0;
+let nwpuSyncSerial = 0;
 
 export function isNwpuNativeAndroid(): boolean {
   return Capacitor.isNativePlatform();
@@ -532,6 +538,7 @@ export async function verifyNwpuSmsLogin(params: {
 }
 
 export async function logoutNwpuPortal(): Promise<void> {
+  nwpuSessionGeneration += 1;
   if (isNwpuNativeAndroid()) {
     await NwpuPortalNative.logout().catch(() => undefined);
   }
@@ -588,6 +595,9 @@ export async function syncAllNwpuData(options: {
   const cur = loadNwpuSnapshot();
   const useWebCookie = preferWebCookie ?? cur.authChannel === 'webview';
   const warnings: string[] = [];
+  const generation = nwpuSessionGeneration;
+  const serial = ++nwpuSyncSerial;
+  const isFresh = () => generation === nwpuSessionGeneration && serial === nwpuSyncSerial;
 
   if (!isNwpuNativeAndroid()) {
     const courses = includeSchedule ? createWebPreviewNwpuCourses() : [];
@@ -685,16 +695,11 @@ export async function syncAllNwpuData(options: {
         }
 
         if (Array.isArray(jwxt.examRows)) {
-          next.exams = jwxt.examRows.map((row, idx) => ({
-            id: `nwpu-exam-${idx + 1}-${String(row.date ?? '')}`,
-            name: String(row.name ?? '课程考试'),
-            type: String(row.type ?? '考试'),
-            date: String(row.date ?? ''),
-            startTime: String(row.startTime ?? ''),
-            endTime: String(row.endTime ?? ''),
-            location: String(row.location ?? '考场待定'),
-            finished: Boolean(row.finished),
-          }));
+          const parsedExams = parseNwpuExamsRows(jwxt.examRows);
+          // Only overwrite cached exams when fetch succeeded or returned valid rows
+          if (jwxt.examFetchOk === true || parsedExams.length > 0) {
+            next.exams = parsedExams;
+          }
         }
 
         if (includeSchedule && courses.length === 0 && jwxt.schedulePrintData) {
@@ -774,12 +779,39 @@ export async function syncAllNwpuData(options: {
     }
   }
 
+  if (!isFresh()) {
+    return {
+      snapshot: loadNwpuSnapshot(),
+      courses: [],
+      semesterStart: loadNwpuSnapshot().semesterStart,
+      warnings: ['本次同步已被更新的操作取代'],
+      needsInteractiveLogin: false,
+    };
+  }
+
+  // Re-read latest snapshot immediately before save so concurrent dorm edits aren't clobbered
+  const latest = loadNwpuSnapshot();
   const nowStr = new Date().toLocaleTimeString('zh-CN', {
     hour: '2-digit',
     minute: '2-digit',
   });
-  next.lastSyncedAt = `今天 ${nowStr}`;
-  next = saveNwpuSnapshot(next);
+  const gotAnyFreshData =
+    courses.length > 0 ||
+    next.grades.length > latest.grades.length ||
+    next.exams.length !== latest.exams.length ||
+    (next.electricityKwh !== null && next.electricityUpdatedAt !== latest.electricityUpdatedAt);
+
+  if (!useWebCookie && needsInteractiveLogin && courses.length === 0) {
+    warnings.push('原生账号验证码通道尚未取得教务 Cookie，请点「翱翔门户」完成一次网页验证');
+  }
+
+  next = saveNwpuSnapshot({
+    ...latest,
+    ...next,
+    customDormRoom: latest.customDormRoom || next.customDormRoom,
+    dormRoom: latest.customDormRoom || next.dormRoom || latest.dormRoom,
+    lastSyncedAt: gotAnyFreshData || !needsInteractiveLogin ? `今天 ${nowStr}` : latest.lastSyncedAt,
+  });
 
   return {
     snapshot: next,

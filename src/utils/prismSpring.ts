@@ -36,18 +36,20 @@ export function springDampingRatio(stiffness: number, ratio: number, mass = 1): 
 
 /** Tuned analytical spring constants ported from chen08209/prism_ui/lib/navigation_dock.dart for silky FlClash cushioning. */
 export const PRISM_SPRINGS = {
-  /** Tight cushioned magnetic pointer tracking during drag (zero jitter, viscous liquid inertia). */
-  follow: springDampingRatio(820, 0.82),
+  /** Crisp magnetic pointer tracking during drag (cuts lag from ~110ms to ~45ms). */
+  follow: springDampingRatio(1650, 0.90),
   /** Silky buffered tab-to-tab glide and unmistakable juicy liquid landing bounce. */
   travel: springDurationBounce(0.42, 0.24),
+  /** Decisive, smooth drag-release landing settle without bounce whiplash. */
+  release: springDurationBounce(0.30, 0.08),
   /** Juicy elastic droplet swell on lift-up and smooth cushioned settle-down. */
   lift: springDurationBounce(0.3, 0.14),
   /** Whole-bar & floating-button elastic press swell. */
   press: springDampingRatio(311, 0.593),
   /** Edge rubber-band overdrag tracking. */
   track: springDurationBounce(0.12, 0),
-  /** Visibly springy water-surface tension jelly stretch & deceleration squash. */
-  jelly: springDampingRatio(210, 0.32),
+  /** Visibly springy water-surface tension jelly stretch & deceleration squash without micro-tremor. */
+  jelly: springDampingRatio(240, 0.42),
   /** Hover/focus settle. */
   settle: springDurationBounce(0.5, 0.32),
   /** Pointer touch-glow onset & fade. */
@@ -119,14 +121,23 @@ export class PrismSpring {
     this._sol = null;
   }
 
-  springTo(target: number, spec: PrismSpringSpec, nowSec: number): void {
+  springTo(
+    target: number,
+    spec: PrismSpringSpec,
+    nowSec: number,
+    maxInitialVelocity?: number,
+  ): void {
     // Evaluate current state at nowSec first so mid-flight retargeting preserves exact velocity
     if (this._sol) {
       this.step(nowSec);
     }
     const m = spec.mass ?? 1;
     const x0 = this._value - target;
-    const v0 = this._velocity;
+    let v0 = this._velocity;
+    if (maxInitialVelocity !== undefined && maxInitialVelocity > 0) {
+      v0 = Math.max(-maxInitialVelocity, Math.min(maxInitialVelocity, v0));
+      this._velocity = v0;
+    }
     const restVel = this._rest * Math.sqrt(spec.stiffness / m);
 
     if (Math.abs(x0) <= this._rest && Math.abs(v0) <= restVel) {

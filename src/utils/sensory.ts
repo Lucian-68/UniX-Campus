@@ -26,6 +26,7 @@ const HAPTIC_MODE_EVENT = 'unix:haptic-mode-change';
 let cachedAudioCtx: AudioContext | null = null;
 let cachedEnabled: boolean | null = null;
 let cachedHapticMode: HapticMode | null = null;
+let lastTickSoundAt = 0;
 
 function readStoredHapticMode(): HapticMode {
   if (typeof window === 'undefined') return 'crisp';
@@ -153,6 +154,11 @@ function playTone(
 
 export function playGlassSound(kind: SensoryKind): void {
   if (!isSoundEnabled()) return;
+  if (kind === 'tick') {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - lastTickSoundAt < 28) return;
+    lastTickSoundAt = nowMs;
+  }
   const ctx = getAudioContext();
   if (!ctx || ctx.state === 'closed') return;
   const now = ctx.currentTime;

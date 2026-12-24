@@ -45,6 +45,10 @@ import {
 import { useAuraStore } from '../state/useAuraStore';
 import { getLastNavDirection } from '../utils/navDirection';
 import { triggerSensory } from '../utils/sensory';
+import {
+  computeDefaultEndTime,
+  resolveSingleDateSchedule,
+} from '../utils/singleEventSchedule';
 
 type InfoTab = 'grades' | 'exams' | 'campus';
 type BellTab = 'changan' | 'youyi-winter' | 'youyi-summer';
@@ -52,7 +56,7 @@ type BellTab = 'changan' | 'youyi-winter' | 'youyi-summer';
 export function NwpuCampusPage() {
   const reducedMotion = useReducedMotion();
   const [navDir] = useState(() => getLastNavDirection('/campus'));
-  const { auth, actions } = useAuraStore();
+  const { auth, workspace, actions } = useAuraStore();
 
   const [snapshot, setSnapshot] = useState<NwpuCampusSnapshot>(() => loadNwpuSnapshot());
   const [activeTab, setActiveTab] = useState<InfoTab>('grades');
@@ -107,13 +111,10 @@ export function NwpuCampusPage() {
         fallbackName: auth.user?.displayName || '',
       });
       if (res.courses.length > 0) {
-        actions.importCourses(res.courses, 'replace');
-        if (res.semesterStart) {
-          actions.updateSemesterStart(res.semesterStart);
-        }
+        actions.applyNwpuSchedule(res.courses, res.semesterStart);
       }
       if (res.needsInteractiveLogin) {
-        actions.triggerToast('统一认证需要验证，请点击「打开翱翔门户」登录', 'amber');
+        actions.triggerToast('原生通道未取得教务会话，请点击「翱翔门户」完成一次网页登录', 'amber');
       } else {
         triggerSensory('confirm');
         actions.triggerToast(
@@ -184,20 +185,42 @@ export function NwpuCampusPage() {
   };
 
   const handleAddExamToTimeline = (exam: NwpuExamItem) => {
-    const parsedDate = new Date(`${exam.date}T00:00:00`);
-    const weekday = Number.isNaN(parsedDate.getTime())
-      ? 4
-      : parsedDate.getDay() === 0
-        ? 7
-        : parsedDate.getDay();
+    if (!exam.date || !exam.startTime) {
+      actions.triggerToast('考试日期或时间待定，请先核对教务安排', 'amber');
+      return;
+    }
+    const endTime = exam.endTime || computeDefaultEndTime(exam.startTime, 120);
+    const resolved = resolveSingleDateSchedule(exam.date, workspace.semesterStart);
+    if (!resolved.ok) {
+      actions.triggerToast('考试超出课表的 20 周范围，请核对开学日期', 'amber');
+      return;
+    }
+    const id = ['nwpu-exam', exam.name, exam.date, exam.startTime].join('|');
+    const title = `【${exam.type || '考试'}】${exam.name}`;
+    const existing = workspace.courses.find(
+      (c) =>
+        c.id === id ||
+        (c.courseCode === 'EXAM' &&
+          c.title === title &&
+          c.weekday === resolved.weekday &&
+          c.start === exam.startTime),
+    );
+    if (existing && existing.weeks === resolved.weeks) {
+      actions.triggerToast(`这场考试已在第 ${resolved.week} 周课表中`, 'cyan');
+      return;
+    }
+    if (existing && existing.id !== id) {
+      actions.deleteCourse(existing.id);
+    }
     actions.addCourse({
-      title: `【${exam.type || '考试'}】${exam.name}`,
+      id,
+      title,
       teacher: '教务考试安排',
       room: exam.location || '考场待定',
-      weekday,
-      start: exam.startTime || '08:30',
-      end: exam.endTime || '10:30',
-      weeks: '1-20 周',
+      weekday: resolved.weekday,
+      start: exam.startTime,
+      end: endTime,
+      weeks: resolved.weeks,
       tone: 'soft',
       courseCode: 'EXAM',
     });
@@ -563,7 +586,7 @@ export function NwpuCampusPage() {
             {nextExam ? (
               <>
                 <span className="truncate font-mono text-cyan-aurora tabular-nums">
-                  {nextExam.date.slice(5)} · {nextExam.startTime || '待定'}
+                  {nextExam.date ? `${nextExam.date.slice(5)} · ${nextExam.startTime || '待定'}` : (nextExam.originalTime || '时间待定')}
                 </span>
                 <span className="truncate">{nextExam.location || '考场待教务公布'}</span>
               </>
@@ -681,7 +704,9 @@ export function NwpuCampusPage() {
                     </div>
                     <p className="mt-1 flex items-center gap-1 font-mono text-[11px] text-cyan-aurora tabular-nums">
                       <Clock className="h-3 w-3 shrink-0" />
-                      {exam.date} · {exam.startTime}–{exam.endTime}
+                      {exam.date
+                        ? `${exam.date} · ${exam.startTime || '待定'}${exam.endTime ? `–${exam.endTime}` : ''}`
+                        : (exam.originalTime || '时间待教务公布')}
                     </p>
                     <p className="mt-1 flex items-center gap-1 text-[11px] text-on-surface-variant">
                       <MapPin className="h-3 w-3 shrink-0 text-primary" />
@@ -706,16 +731,30 @@ export function NwpuCampusPage() {
                           : '待考'}
                     </span>
 
-                    {!exam.finished && (
-                      <button
-                        type="button"
-                        onClick={() => handleAddExamToTimeline(exam)}
-                        className="inline-flex items-center gap-1 rounded-full border border-emerald-aurora/40 bg-emerald-aurora/15 px-2 py-0.5 text-[10px] font-medium text-emerald-aurora hover:bg-emerald-aurora/20"
-                      >
-                        <CalendarPlus className="h-3 w-3" />
-                        入课表
-                      </button>
-                    )}
+                    {!exam.finished && (() => {
+                      const resolvedForBadge = exam.date
+                        ? resolveSingleDateSchedule(exam.date, workspace.semesterStart)
+                        : null;
+                      const examId = ['nwpu-exam', exam.name, exam.date, exam.startTime].join('|');
+                      const alreadyAddedWeek =
+                        resolvedForBadge?.ok &&
+                        workspace.courses.some(
+                          (c) => c.id === examId && c.weeks === resolvedForBadge.weeks,
+                        )
+                          ? resolvedForBadge.week
+                          : null;
+                      return (
+                        <button
+                          type="button"
+                          data-testid={`nwpu-add-exam-${exam.id}`}
+                          onClick={() => handleAddExamToTimeline(exam)}
+                          className="inline-flex items-center gap-1 rounded-full border border-emerald-aurora/40 bg-emerald-aurora/15 px-2 py-0.5 text-[10px] font-medium text-emerald-aurora hover:bg-emerald-aurora/20"
+                        >
+                          <CalendarPlus className="h-3 w-3" />
+                          {alreadyAddedWeek ? `已入第${alreadyAddedWeek}周` : '入课表'}
+                        </button>
+                      );
+                    })()}
                   </div>
                 </div>
               </article>
