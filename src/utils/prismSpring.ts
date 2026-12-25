@@ -36,25 +36,27 @@ export function springDampingRatio(stiffness: number, ratio: number, mass = 1): 
 
 /** Tuned analytical spring constants ported from chen08209/prism_ui/lib/navigation_dock.dart for silky FlClash cushioning. */
 export const PRISM_SPRINGS = {
-  /** Crisp magnetic pointer tracking during drag (cuts lag from ~110ms to ~45ms). */
-  follow: springDampingRatio(1650, 0.90),
-  /** Silky buffered tab-to-tab glide and unmistakable juicy liquid landing bounce. */
-  travel: springDurationBounce(0.42, 0.24),
+  /** Ultra-tight <14ms 1:1 magnetic pointer tracking during drag without sluggish finger lag. */
+  follow: springDampingRatio(5200, 0.96),
+  /** Crisp, responsive tab-to-tab glide with smooth liquid landing cushion. */
+  travel: springDurationBounce(0.32, 0.14),
   /** Decisive, smooth drag-release landing settle without bounce whiplash. */
-  release: springDurationBounce(0.30, 0.08),
-  /** Juicy elastic droplet swell on lift-up and smooth cushioned settle-down. */
-  lift: springDurationBounce(0.3, 0.14),
+  release: springDurationBounce(0.24, 0.04),
+  /** Snappy elastic droplet swell on lift-up. */
+  lift: springDurationBounce(0.22, 0.08),
+  /** Critically damped zero-overshoot settle-down (eliminates negative wall-clip bounce & alpha flicker). */
+  drop: springDurationBounce(0.2, 0),
   /** Whole-bar & floating-button elastic press swell. */
   press: springDampingRatio(311, 0.593),
   /** Edge rubber-band overdrag tracking. */
-  track: springDurationBounce(0.12, 0),
+  track: springDurationBounce(0.1, 0),
   /** Visibly springy water-surface tension jelly stretch & deceleration squash without micro-tremor. */
-  jelly: springDampingRatio(240, 0.42),
+  jelly: springDampingRatio(280, 0.52),
   /** Hover/focus settle. */
   settle: springDurationBounce(0.5, 0.32),
   /** Pointer touch-glow onset & fade. */
   glowIn: springDurationBounce(0.1, 0),
-  glowOut: springDurationBounce(0.46, 0),
+  glowOut: springDurationBounce(0.38, 0),
 } as const;
 
 /** Exact iOS / prism_ui hyperbolic rubber-band overdrag curve. */
@@ -117,6 +119,15 @@ export class PrismSpring {
     this._value = value;
     this._target = value;
     this._velocity = 0;
+    this._acceleration = 0;
+    this._sol = null;
+  }
+
+  /** Drive spring position directly on VSync during 1:1 finger tracking while preserving live velocity for release. */
+  setDriven(value: number, velocity = 0): void {
+    this._value = value;
+    this._target = value;
+    this._velocity = velocity;
     this._acceleration = 0;
     this._sol = null;
   }

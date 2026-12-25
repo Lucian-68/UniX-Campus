@@ -560,8 +560,8 @@ export class LiquidGlassDropletEngine {
     this.contentTex = contentTex;
     this.vbo = vbo;
     this.variant = variant;
-    // Cap DPR at 2 for razor-sharp Retina visuals while keeping droplet pixel count <= 35k (~0.15ms!)
-    this.dpr = Math.min(2, Math.max(1, typeof window !== 'undefined' ? window.devicePixelRatio || 2 : 2));
+    // Cap DPR at 1.5 (~17k droplet pixels, 44% less mobile GPU fragment fill while bilinear refraction stays crystal-smooth)
+    this.dpr = Math.min(1.5, Math.max(1, typeof window !== 'undefined' ? window.devicePixelRatio || 1.5 : 1.5));
 
     this.uBackdropLoc = gl.getUniformLocation(program, 'uBackdropTex');
     this.uContentLoc = gl.getUniformLocation(program, 'uContentTex');

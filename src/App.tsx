@@ -1,5 +1,5 @@
 import { MotionConfig } from 'motion/react';
-import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, memo, startTransition, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AmbientAurora } from './components/AmbientAurora';
 import { BottomDock as RawBottomDock } from './components/BottomDock';
@@ -86,6 +86,14 @@ function resolvePrimaryTab(pathname: string): PrimaryTabPath | null {
  *   opacity with ZERO black flash and ZERO Blink layout recalculation.
  * - Background perpetual animations pause automatically inside inactive panes to free 100% GPU.
  */
+const ALL_PRIMARY_TABS: readonly PrimaryTabPath[] = [
+  '/',
+  '/timeline',
+  '/campus',
+  '/vault',
+  '/portal',
+];
+
 function KeepAlivePrimaryTabs({ activeTab }: Readonly<{ activeTab: PrimaryTabPath | null }>) {
   const [warmed, setWarmed] = useState<Record<PrimaryTabPath, boolean>>(() => ({
     '/': activeTab === '/' || activeTab === null,
@@ -101,6 +109,48 @@ function KeepAlivePrimaryTabs({ activeTab }: Readonly<{ activeTab: PrimaryTabPat
       setWarmed((prev) => (prev[activeTab] ? prev : { ...prev, [activeTab]: true }));
     }
   }, [activeTab, warmed]);
+
+  // Quiet post-boot idle pre-warm so tapping or drag-releasing onto any BottomDock tab never incurs a cold React mount stall
+  useEffect(() => {
+    let cancelled = false;
+    const timers: number[] = [];
+    const idleIds: number[] = [];
+
+    const preloadChunksTimer = window.setTimeout(() => {
+      if (cancelled) return;
+      void import('./pages/CampusHubPage');
+      void import('./pages/WalletVaultPage');
+      void import('./pages/PortalAuditPage');
+    }, 520);
+    timers.push(preloadChunksTimer);
+
+    ALL_PRIMARY_TABS.forEach((tab, idx) => {
+      const t = window.setTimeout(() => {
+        if (cancelled) return;
+        const warmOne = () => {
+          if (cancelled) return;
+          startTransition(() => {
+            setWarmed((prev) => (prev[tab] ? prev : { ...prev, [tab]: true }));
+          });
+        };
+        if (typeof window.requestIdleCallback === 'function') {
+          const id = window.requestIdleCallback(warmOne, { timeout: 450 });
+          idleIds.push(id);
+        } else {
+          warmOne();
+        }
+      }, 920 + idx * 320);
+      timers.push(t);
+    });
+
+    return () => {
+      cancelled = true;
+      for (const t of timers) window.clearTimeout(t);
+      if (typeof window.cancelIdleCallback === 'function') {
+        for (const id of idleIds) window.cancelIdleCallback(id);
+      }
+    };
+  }, []);
 
   const renderPanel = (tabPath: PrimaryTabPath, node: React.ReactNode) => {
     if (!warmed[tabPath]) return null;

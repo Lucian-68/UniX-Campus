@@ -375,14 +375,12 @@
   transform-origin: center 34%;
 }
 
+/* Native iOS UITabBarController instant view switch: 0 dual-fullscreen 1080x2400 offscreen alpha FBOs competing with Liquid Glass droplet! */
 .prism-tab-pane-active {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
   z-index: 2;
-  transition:
-    opacity 95ms linear 0ms,
-    visibility 0s linear 0s;
 }
 
 .prism-tab-pane-inactive {
@@ -390,13 +388,9 @@
   visibility: hidden;
   pointer-events: none;
   z-index: 1;
-  transition:
-    opacity 80ms linear 0ms,
-    visibility 0s linear 80ms;
 }
 
-/* Completely halt all animations inside inactive panes so compositor sleeps at 0 FPS */
-.prism-tab-pane-inactive *,
+/* Completely halt animated elements inside inactive panes without universal '*' 1000-node style invalidation on tab switch */
 .prism-tab-pane-inactive .specular-sweep,
 .prism-tab-pane-inactive .photon-beam,
 .prism-tab-pane-inactive .laser-sweep,

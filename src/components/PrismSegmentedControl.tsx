@@ -45,7 +45,7 @@ export interface PrismSegmentedControlProps<T extends string> {
 const SEG_LENS_GROWTH_X = 9;
 const SEG_LENS_GROWTH_Y = 7;
 const SEG_MAGNIFY = 0.1;
-const SEG_LIFT_SNAP = 0.94;
+const SEG_LIFT_SNAP = 0.42;
 const SEG_JELLY_SPEED = 2.1;
 const SEG_JELLY_STRETCH = 0.16;
 const SEG_JELLY_BRAKE = 20.0;
@@ -102,8 +102,8 @@ export function PrismSegmentedControl<T extends string>({
   isUltraRef.current = glassMode.isUltra;
   const lastLiftedRef = useRef<boolean>(false);
   const lastClockSecRef = useRef<number>(0);
-  const nowClockSec = useCallback((ms?: number) => {
-    const next = Math.max(lastClockSecRef.current, (ms ?? performance.now()) / 1000);
+  const nowClockSec = useCallback(() => {
+    const next = Math.max(lastClockSecRef.current, performance.now() / 1000);
     lastClockSecRef.current = next;
     return next;
   }, []);
@@ -334,13 +334,13 @@ export function PrismSegmentedControl<T extends string>({
 
   const startLoop = useCallback(() => {
     if (rafIdRef.current !== null) return;
-    const tick = (rafMs: number) => {
+    const tick = () => {
       const s = springsRef.current;
       if (!s) {
         rafIdRef.current = null;
         return;
       }
-      const nowSec = nowClockSec(rafMs);
+      const nowSec = nowClockSec();
       const posActive = s.pos.step(nowSec);
       const liftActive = s.lift.step(nowSec);
 
@@ -350,13 +350,13 @@ export function PrismSegmentedControl<T extends string>({
         const jellyTarget =
           SEG_JELLY_STRETCH * prismSaturate(Math.abs(vel) / SEG_JELLY_SPEED) -
           SEG_JELLY_SQUASH * prismSaturate(braking / SEG_JELLY_BRAKE);
-        if (Math.abs(jellyTarget - s.jelly.target) > 0.012) {
+        if (Math.abs(jellyTarget - s.jelly.target) > 0.016) {
           s.jelly.springTo(jellyTarget, PRISM_SPRINGS.jelly, nowSec);
         }
       }
       const jellyActive = s.jelly.step(nowSec);
 
-      const releaseThreshold = dragReleaseRef.current ? 0.28 : 0.14;
+      const releaseThreshold = dragReleaseRef.current ? 0.34 : 0.22;
       if (
         droppingRef.current &&
         pointerRef.current === null &&
@@ -365,7 +365,7 @@ export function PrismSegmentedControl<T extends string>({
       ) {
         droppingRef.current = false;
         dragReleaseRef.current = false;
-        s.lift.springTo(0, PRISM_SPRINGS.lift, nowSec);
+        s.lift.springTo(0, PRISM_SPRINGS.drop, nowSec);
       }
 
       applyFrame();

@@ -113,7 +113,7 @@ const LENS_REST_OVERLAP = 10;
 const LENS_GROWTH_X = 14;
 const LENS_GROWTH_Y = 8.5;
 const LENS_MAGNIFY = 0.17;
-const LIFT_SNAP = 0.94;
+const LIFT_SNAP = 0.42;
 const JELLY_SPEED = 2.0;
 const JELLY_STRETCH = 0.22;
 const JELLY_BRAKE = 20.0;
@@ -167,15 +167,21 @@ export function BottomDock({
   isLightRef.current = isLightTheme;
   const lastLiftedRef = useRef<boolean>(false);
   const lastClockSecRef = useRef<number>(0);
-  const nowClockSec = useCallback((ms?: number) => {
-    const next = Math.max(lastClockSecRef.current, (ms ?? performance.now()) / 1000);
+  // Always read unified performance.now() clock (never mix rAF frame_time, which lags input timestamps by 4-15ms on Android and freezes dt=0!)
+  const nowClockSec = useCallback(() => {
+    const next = Math.max(lastClockSecRef.current, performance.now() / 1000);
     lastClockSecRef.current = next;
     return next;
   }, []);
   const lastGlassEngineRef = useRef<string>('');
   const lastNavZeroRef = useRef<boolean>(true);
+  const lastPlatterHiddenRef = useRef<boolean>(false);
+  const lastShadowAlphaRef = useRef<string>('');
   const lastFallbackHiddenRef = useRef<boolean>(false);
   const lastMagnifyHiddenRef = useRef<boolean>(false);
+  const lastLensBoxHiddenRef = useRef<boolean>(false);
+  const lastWebglVisibleRef = useRef<boolean>(false);
+  const lastTickSecRef = useRef<number>(0);
 
   useEffect(() => {
     if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
@@ -258,7 +264,9 @@ export function BottomDock({
     rectWidth: number;
     rectHeight: number;
     pressedIndex: number;
+    targetPos: number;
     dragging: boolean;
+    lockedToFinger: boolean;
     captured: boolean;
     didTickOnMove: boolean;
     velSamples: VelSample[];
@@ -326,12 +334,20 @@ export function BottomDock({
     const restCenterX = Math.max(baseLensW * 0.5, Math.min(W - baseLensW * 0.5, rawCenterX));
     const lensCenterX = restCenterX + (rawCenterX - restCenterX) * liftClamped;
 
-    // 3. Resting sunken glass platter
+    // 3. Resting sunken glass platter (skip DOM writes completely while fully lifted)
     if (platterRef.current) {
-      const pTx = lensCenterX - baseLensW * 0.5;
-      const pScale = 1 + 0.025 * liftClamped;
-      platterRef.current.style.opacity = restAlpha.toFixed(3);
-      platterRef.current.style.transform = `translate3d(${pTx.toFixed(2)}px, 0, 0) scale(${pScale.toFixed(4)})`;
+      if (restAlpha <= 0.002) {
+        if (!lastPlatterHiddenRef.current) {
+          lastPlatterHiddenRef.current = true;
+          platterRef.current.style.opacity = '0';
+        }
+      } else {
+        lastPlatterHiddenRef.current = false;
+        const pTx = lensCenterX - baseLensW * 0.5;
+        const pScale = 1 + 0.025 * liftClamped;
+        platterRef.current.style.opacity = restAlpha.toFixed(3);
+        platterRef.current.style.transform = `translate3d(${pTx.toFixed(2)}px, 0, 0) scale(${pScale.toFixed(4)})`;
+      }
     }
 
     // 4. ZERO-OVERLAP Dual GPU Inverse-Translated Clip Windows for outside icons!
@@ -355,16 +371,13 @@ export function BottomDock({
     const boxTransform = `translate3d(${boxTx.toFixed(2)}px, ${boxTy.toFixed(2)}px, 0) scale(${boxSx.toFixed(4)}, ${boxSy.toFixed(4)})`;
 
     if (lensShadowRef.current) {
-      lensShadowRef.current.style.transform = boxTransform;
-      lensShadowRef.current.style.opacity = glassAlpha.toFixed(3);
-    }
-
-    // 6. Overhanging droplet container (fixed CSS size -> pure GPU transform!)
-    if (lensBoxRef.current) {
-      lensBoxRef.current.style.transform = boxTransform;
-      if (lastLiftedRef.current !== isLifted) {
-        lastLiftedRef.current = isLifted;
-        lensBoxRef.current.dataset.lifted = isLifted ? 'true' : 'false';
+      if (glassAlpha > 0.002) {
+        lensShadowRef.current.style.transform = boxTransform;
+      }
+      const nextShadowAlpha = glassAlpha <= 0.002 ? '0' : glassAlpha >= 0.998 ? '1' : glassAlpha.toFixed(3);
+      if (lastShadowAlphaRef.current !== nextShadowAlpha) {
+        lastShadowAlphaRef.current = nextShadowAlpha;
+        lensShadowRef.current.style.opacity = nextShadowAlpha;
       }
     }
 
@@ -373,11 +386,30 @@ export function BottomDock({
       engine && engine.isReady && isUltraRef.current && !reducedMotionRef.current,
     );
     const webglAlpha = useLiveWebGL ? smoothstep01(0.02, 0.24, liftClamped) : 0;
+    const hideDomLens = useLiveWebGL && webglAlpha >= 0.995;
     const itemScale = 1 + LENS_MAGNIFY * liftClamped;
     const itemLiftY = -1.0 * liftClamped;
 
+    // 6. Overhanging DOM resting lens container: freeze transform & hide completely once unclipped WebGL droplet takes over (0 Skia rounded-clip mask RenderPass!)
+    if (lensBoxRef.current) {
+      if (lastLiftedRef.current !== isLifted) {
+        lastLiftedRef.current = isLifted;
+        lensBoxRef.current.dataset.lifted = isLifted ? 'true' : 'false';
+      }
+      if (hideDomLens) {
+        if (!lastLensBoxHiddenRef.current) {
+          lastLensBoxHiddenRef.current = true;
+          lensBoxRef.current.style.opacity = '0';
+        }
+      } else {
+        lastLensBoxHiddenRef.current = false;
+        lensBoxRef.current.style.transform = boxTransform;
+        lensBoxRef.current.style.opacity = useLiveWebGL ? (1 - webglAlpha).toFixed(3) : '1';
+      }
+    }
+
     // 7. Native crisp Retina DOM active content (skip invisible transforms once WebGL covers 100%)
-    if (!useLiveWebGL || webglAlpha < 0.995) {
+    if (!hideDomLens) {
       if (innerTrackRef.current) {
         const invSx = 1 / boxSx;
         const invSy = 1 / boxSy;
@@ -395,11 +427,13 @@ export function BottomDock({
       }
     }
 
-    // 8. Real-time prism_ui liquid_glass.frag WebGL Droplet Pass (10-tap mipmap LOD, 0ms when idle!)
+    // 8. Real-time prism_ui liquid_glass.frag unclipped WebGL Droplet Pass (direct GPU matrix quad, zero rounded-mask FBO!)
     const gVal = Math.max(0, s.glow.value);
     const glowStrength = gVal * gVal;
     if (useLiveWebGL && engine && webglCanvasRef.current) {
       if (webglAlpha > 0.004) {
+        lastWebglVisibleRef.current = true;
+        webglCanvasRef.current.style.transform = boxTransform;
         engine.render({
           centerX: lensCenterX,
           centerY: H * 0.5,
@@ -412,14 +446,14 @@ export function BottomDock({
           glowStrength,
           glowSpread: Math.max(0, s.glowSpread.value),
         });
+        webglCanvasRef.current.style.opacity = webglAlpha.toFixed(3);
+      } else if (lastWebglVisibleRef.current) {
+        lastWebglVisibleRef.current = false;
+        webglCanvasRef.current.style.opacity = '0';
       }
-      webglCanvasRef.current.style.opacity = webglAlpha.toFixed(3);
-      if (magnifyLayerRef.current) {
-        const hideMag = webglAlpha >= 0.995;
-        if (!hideMag || !lastMagnifyHiddenRef.current) {
-          lastMagnifyHiddenRef.current = hideMag;
-          magnifyLayerRef.current.style.opacity = hideMag ? '0' : (1 - webglAlpha).toFixed(3);
-        }
+      if (magnifyLayerRef.current && (!hideDomLens || !lastMagnifyHiddenRef.current)) {
+        lastMagnifyHiddenRef.current = hideDomLens;
+        magnifyLayerRef.current.style.opacity = hideDomLens ? '0' : '1';
       }
       if (!lastFallbackHiddenRef.current) {
         lastFallbackHiddenRef.current = true;
@@ -432,7 +466,10 @@ export function BottomDock({
       }
     } else {
       // Graceful non-WebGL fallback
-      if (webglCanvasRef.current) webglCanvasRef.current.style.opacity = '0';
+      if (webglCanvasRef.current && lastWebglVisibleRef.current) {
+        lastWebglVisibleRef.current = false;
+        webglCanvasRef.current.style.opacity = '0';
+      }
       if (magnifyLayerRef.current) {
         lastMagnifyHiddenRef.current = false;
         magnifyLayerRef.current.style.opacity = '1';
@@ -446,12 +483,12 @@ export function BottomDock({
       }
     }
 
-    // 9. Dock track subtle pointer touch-glow orb
+    // 9. Dock track subtle pointer touch-glow orb (clamped inside capsule so wrapper needs no rounded-corner shader clip!)
     if (touchGlowRef.current) {
       if (glowStrength > 0.01) {
-        const gScale = 0.65 + 1.35 * Math.max(0, s.glowSpread.value);
-        const gx = glowAtRef.current.x - 48;
-        touchGlowRef.current.style.opacity = (glowStrength * (isLightRef.current ? 0.42 : 0.30)).toFixed(3);
+        const gScale = 0.65 + 1.15 * Math.max(0, s.glowSpread.value);
+        const gx = Math.max(2, Math.min(Math.max(2, W - 98), glowAtRef.current.x - 48));
+        touchGlowRef.current.style.opacity = (glowStrength * (isLightRef.current ? 0.40 : 0.28)).toFixed(3);
         touchGlowRef.current.style.transform = `translate3d(${gx.toFixed(1)}px, 0, 0) scale(${gScale.toFixed(3)})`;
       } else if (touchGlowRef.current.style.opacity !== '0') {
         touchGlowRef.current.style.opacity = '0';
@@ -459,19 +496,47 @@ export function BottomDock({
     }
   }, []);
 
-  // Single unified VSync-aligned rAF loop with monotonic clock
+  // Single unified VSync-aligned rAF loop with monotonic performance.now() clock
   const startLoop = useCallback(() => {
     if (rafIdRef.current !== null) return;
+    lastTickSecRef.current = nowClockSec();
 
-    const tick = (rafMs: number) => {
+    const tick = () => {
       const s = springsRef.current;
       if (!s) {
         rafIdRef.current = null;
         return;
       }
-      const nowSec = nowClockSec(rafMs);
+      const nowSec = nowClockSec();
+      const rawDt = nowSec - lastTickSecRef.current;
+      lastTickSecRef.current = nowSec;
+      const frameDt = rawDt > 0.001 && rawDt < 0.08 ? rawDt : 1 / 120;
 
-      const lensActive = s.lens.step(nowSec);
+      const p = pointerRef.current;
+      let lensActive: boolean;
+      if (p && p.dragging && !reducedMotionRef.current) {
+        if (!p.lockedToFinger && Math.abs(p.targetPos - s.lens.value) <= 0.34) {
+          p.lockedToFinger = true;
+        }
+        if (p.lockedToFinger) {
+          const prevVal = s.lens.value;
+          const diff = p.targetPos - prevVal;
+          if (Math.abs(diff) <= 4e-4) {
+            s.lens.setDriven(p.targetPos, 0);
+            lensActive = false;
+          } else {
+            const blend = 1 - Math.exp(-frameDt * 54);
+            const nextVal = prevVal + diff * blend;
+            s.lens.setDriven(nextVal, (nextVal - prevVal) / frameDt);
+            lensActive = true;
+          }
+        } else {
+          lensActive = s.lens.step(nowSec);
+        }
+      } else {
+        lensActive = s.lens.step(nowSec);
+      }
+
       const liftActive = s.lift.step(nowSec);
       const stretchActive = s.stretch.step(nowSec);
       const glowActive = s.glow.step(nowSec);
@@ -479,17 +544,21 @@ export function BottomDock({
 
       if (!reducedMotionRef.current) {
         const vel = s.lens.velocity;
-        const braking = Math.max(0, -s.lens.acceleration * Math.sign(vel));
+        const isActivelyDragging = Boolean(p && p.dragging);
+        // Suppress inter-packet discrete braking spikes during finger drag so droplet never shudders on 90/120Hz touch digitizers
+        const braking = isActivelyDragging
+          ? 0
+          : Math.max(0, -s.lens.acceleration * Math.sign(vel));
         const jellyTarget =
           JELLY_STRETCH * prismSaturate(Math.abs(vel) / JELLY_SPEED) -
           JELLY_SQUASH * prismSaturate(braking / JELLY_BRAKE);
-        if (Math.abs(jellyTarget - s.jelly.target) > 0.012) {
+        if (Math.abs(jellyTarget - s.jelly.target) > 0.016) {
           s.jelly.springTo(jellyTarget, PRISM_SPRINGS.jelly, nowSec);
         }
       }
       const jellyActive = s.jelly.step(nowSec);
 
-      const releaseThreshold = dragReleaseRef.current ? 0.28 : 0.14;
+      const releaseThreshold = dragReleaseRef.current ? 0.34 : 0.22;
       if (
         droppingRef.current &&
         pointerRef.current === null &&
@@ -498,7 +567,7 @@ export function BottomDock({
       ) {
         droppingRef.current = false;
         dragReleaseRef.current = false;
-        s.lift.springTo(0, PRISM_SPRINGS.lift, nowSec);
+        s.lift.springTo(0, PRISM_SPRINGS.drop, nowSec);
       }
 
       applyVisualFrame();
@@ -688,15 +757,17 @@ export function BottomDock({
       }
 
       const nowSec = nowClockSec();
+      let releaseVxSlots = s.lens.velocity;
       if (!canceled && wasDragging && p.velSamples.length >= 2) {
         const first = p.velSamples[0];
         const last = p.velSamples[p.velSamples.length - 1];
         const dt = last.t - first.t;
         const staleGap = nowSec - last.t;
+        const sw = Math.max(p.rectWidth / DOCK_COUNT, 1);
         if (staleGap < 0.085 && dt > 0.008) {
           const vxPxPerSec = (last.x - first.x) / dt;
-          const sw = p.rectWidth / DOCK_COUNT;
-          const rawLead = (vxPxPerSec / Math.max(sw, 1)) * 0.085;
+          releaseVxSlots = vxPxPerSec / sw;
+          const rawLead = releaseVxSlots * 0.085;
           const clampedLead = Math.max(-2.6, Math.min(2.6, rawLead));
           const flung = Math.max(0, Math.min(LAST_INDEX, Math.round(s.lens.value + clampedLead)));
           if (flung !== targetIdx) {
@@ -704,6 +775,8 @@ export function BottomDock({
             tickedInGesture = true;
             triggerSensory('tick');
           }
+        } else if (staleGap >= 0.085) {
+          releaseVxSlots = 0;
         }
       }
 
@@ -721,6 +794,9 @@ export function BottomDock({
       } else {
         droppingRef.current = true;
         dragReleaseRef.current = wasDragging;
+        if (wasDragging) {
+          s.lens.setDriven(s.lens.value, releaseVxSlots);
+        }
         if (Math.abs(s.lens.target - targetIdx) > 1e-3 || wasDragging) {
           s.lens.springTo(
             targetIdx,
@@ -796,7 +872,9 @@ export function BottomDock({
       rectWidth: rect.width,
       rectHeight: rect.height || 54,
       pressedIndex: idx,
+      targetPos: pos,
       dragging: false,
+      lockedToFinger: Math.abs(pos - s.lens.value) <= 0.42,
       captured: capturedOnDown,
       didTickOnMove: false,
       velSamples: [{ x: e.clientX, t: nowSec }],
@@ -874,13 +952,16 @@ export function BottomDock({
 
     const pos = positionFromClientX(e.clientX, p.rectLeft, p.rectWidth);
     const nextIdx = indexFromPosition(pos);
+    p.targetPos = pos;
 
     if (reducedMotion) {
       s.lens.jumpTo(nextIdx);
       applyVisualFrame();
     } else {
       s.stretch.springTo(stretchTarget, PRISM_SPRINGS.track, nowSec);
-      s.lens.springTo(pos, PRISM_SPRINGS.follow, nowSec);
+      if (!p.lockedToFinger) {
+        s.lens.springTo(pos, PRISM_SPRINGS.follow, nowSec);
+      }
       startLoop();
     }
 
@@ -972,19 +1053,19 @@ export function BottomDock({
         aria-label="UniX 底部导航"
         className="pointer-events-auto liquid-dock-shell relative flex w-full items-center overflow-visible rounded-full p-1"
       >
-        {/* Clipped internal GPU touch-glow orb */}
+        {/* Clipped internal GPU touch-glow orb (rectangular glScissor clip -> 0 rounded-corner RenderSurface!) */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 overflow-hidden rounded-full"
+          className="pointer-events-none absolute inset-1 overflow-hidden"
         >
           <div
             ref={touchGlowRef}
             style={{
               background: isLightTheme
-                ? 'radial-gradient(circle, rgba(255,255,255,0.58) 0%, rgba(255,255,255,0.14) 52%, transparent 72%)'
-                : 'radial-gradient(circle, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0.04) 52%, transparent 72%)',
+                ? 'radial-gradient(circle, rgba(255,255,255,0.56) 0%, rgba(255,255,255,0.14) 50%, transparent 70%)'
+                : 'radial-gradient(circle, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0.04) 50%, transparent 70%)',
             }}
-            className="absolute -top-4 left-0 h-24 w-24 rounded-full opacity-0 will-change-transform"
+            className="absolute top-0 left-0 h-[52px] w-24 opacity-0 will-change-transform"
           />
         </div>
 
@@ -1012,21 +1093,21 @@ export function BottomDock({
             />
           )}
 
-          {/* Layer 2a: ZERO-OVERLAP Dual GPU Clipped Outside Icons */}
+          {/* Layer 2a: ZERO-OVERLAP Dual GPU Clipped Outside Icons (rectangular glScissor clip -> 0 Skia kRoundedCorner mask!) */}
           {hasDims && (
             <div
               data-allow-horizontal-scroll=""
-              className="pointer-events-none absolute inset-0 z-10 overflow-hidden rounded-full"
+              className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
             >
               <div
                 ref={baseLeftClipRef}
                 style={{ width: trackDims.width, height: trackDims.height }}
-                className="absolute top-0 left-0 overflow-hidden"
+                className="absolute top-0 left-0 overflow-hidden will-change-transform"
               >
                 <div
                   ref={baseLeftInnerRef}
                   style={{ width: trackDims.width, height: trackDims.height }}
-                  className="flex items-center justify-between"
+                  className="flex items-center justify-between will-change-transform"
                 >
                   {renderBaseIconsRow(true)}
                 </div>
@@ -1035,12 +1116,12 @@ export function BottomDock({
                 ref={baseRightClipRef}
                 aria-hidden="true"
                 style={{ width: trackDims.width, height: trackDims.height }}
-                className="absolute top-0 left-0 overflow-hidden"
+                className="absolute top-0 left-0 overflow-hidden will-change-transform"
               >
                 <div
                   ref={baseRightInnerRef}
                   style={{ width: trackDims.width, height: trackDims.height }}
-                  className="flex items-center justify-between"
+                  className="flex items-center justify-between will-change-transform"
                 >
                   {renderBaseIconsRow(false)}
                 </div>
@@ -1126,7 +1207,7 @@ export function BottomDock({
             />
           )}
 
-          {/* Layer 3: Real-Time `liquid_glass.frag` WebGL Water Droplet (+ crisp Retina resting DOM) */}
+          {/* Layer 3a: Crisp Retina Resting DOM Lens (fades & freezes transform once unclipped WebGL droplet lifts) */}
           {hasDims && (
             <div
               ref={lensBoxRef}
@@ -1143,7 +1224,7 @@ export function BottomDock({
               }}
               className="liquid-glass-droplet pointer-events-none absolute top-0 left-0 z-20 overflow-hidden rounded-full will-change-transform"
             >
-              {/* 3a. Non-WebGL fallback sheen */}
+              {/* Non-WebGL fallback sheen */}
               <div
                 ref={lensBackdropRef}
                 style={{
@@ -1154,7 +1235,7 @@ export function BottomDock({
                 className="pointer-events-none absolute inset-0 rounded-full opacity-0"
               />
 
-              {/* 3b. Native Crisp Retina Active Content (visible at rest & source for exact WebGL texture bake) */}
+              {/* Native Crisp Retina Active Content (visible at rest & source for exact WebGL texture bake) */}
               <div
                 ref={magnifyLayerRef}
                 data-testid="liquid-lens-magnify-layer"
@@ -1189,14 +1270,7 @@ export function BottomDock({
                 </div>
               </div>
 
-              {/* 3c. Authentic prism_ui GLSL Droplet Canvas (Pass 1 Dock-Border Rainbow + Pass 2 Liquid Icon Wrap!) */}
-              <canvas
-                ref={webglCanvasRef}
-                data-testid="liquid-lens-webgl-canvas"
-                className="pointer-events-none absolute inset-0 h-full w-full opacity-0"
-              />
-
-              {/* 3d. Non-WebGL fallback rim PNG */}
+              {/* Non-WebGL fallback rim PNG */}
               {rimSrc && (
                 <img
                   ref={rimImgRef}
@@ -1207,6 +1281,21 @@ export function BottomDock({
                 />
               )}
             </div>
+          )}
+
+          {/* Layer 3b: Unclipped `liquid_glass.frag` WebGL Water Droplet (SDF self-masked -> 0 Skia rounded-clip FBO!) */}
+          {hasDims && (
+            <canvas
+              ref={webglCanvasRef}
+              data-testid="liquid-lens-webgl-canvas"
+              aria-hidden="true"
+              style={{
+                width: fixedFullLiftedW,
+                height: fixedFullLiftedH,
+                transformOrigin: 'center center',
+              }}
+              className="pointer-events-none absolute top-0 left-0 z-[21] opacity-0 will-change-transform"
+            />
           )}
         </div>
       </nav>

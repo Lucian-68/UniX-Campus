@@ -27,6 +27,7 @@ let cachedAudioCtx: AudioContext | null = null;
 let cachedEnabled: boolean | null = null;
 let cachedHapticMode: HapticMode | null = null;
 let lastTickSoundAt = 0;
+let lastTickHapticAt = 0;
 
 function readStoredHapticMode(): HapticMode {
   if (typeof window === 'undefined') return 'crisp';
@@ -204,6 +205,11 @@ const HAPTIC_PATTERNS: Record<SensoryKind, number | number[]> = {
 export function triggerHaptic(kind: SensoryKind, overrideMode?: HapticMode): void {
   const mode = overrideMode ?? getHapticMode();
   if (mode === 'off') return;
+  if (kind === 'tick') {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - lastTickHapticAt < 26) return;
+    lastTickHapticAt = nowMs;
+  }
   // Prefer native Android DecorView linear-motor / unblocked Vibrator via registered Capacitor plugin
   if (Capacitor.isNativePlatform()) {
     void UniXHapticsNative.feedback({ kind, mode }).catch(() => {
