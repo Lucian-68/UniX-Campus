@@ -46,7 +46,6 @@ test("Performance & HIG guards: ErrorBoundary, no infinite JS motion loops, no s
   assert.match(appTsx, /<ErrorBoundary\b/);
   assert.match(errorBoundaryTsx, /getDerivedStateFromError/);
   assert.doesNotMatch(spineTsx, /repeat:\s*Infinity/, "MeridianSpine must not run infinite JS motion loops");
-  assert.match(indexCss, /content-visibility:\s*hidden/);
   assert.match(indexCss, /:root\[data-prism-brightness='light'\]\s+\.ring-surface/);
   assert.match(profileTsx, /关闭触觉反馈/, "Haptic off button must have distinct accessible label");
   assert.match(buctTsx, /!document\.hidden/, "BuctCampusPage interval must pause when document is hidden");

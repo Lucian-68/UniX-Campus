@@ -150,9 +150,7 @@
 .kinetic-glass {
   background: var(--prism-card, #111623);
   border: 0.67px solid var(--prism-hairline, rgba(255, 255, 255, 0.085));
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.28),
-    0 6px 18px -8px rgba(0, 0, 0, 0.34);
+  box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.24);
 }
 
 .prism-surface-block {
@@ -379,31 +377,26 @@
 
 .prism-tab-pane-active {
   opacity: 1;
-  transform: translate3d(0, 0, 0) scale(1);
   visibility: visible;
-  content-visibility: visible;
   pointer-events: auto;
   z-index: 2;
   transition:
-    opacity 140ms cubic-bezier(0.16, 1, 0.3, 1) 0ms,
-    transform 180ms cubic-bezier(0.22, 1, 0.36, 1) 0ms,
+    opacity 95ms linear 0ms,
     visibility 0s linear 0s;
 }
 
 .prism-tab-pane-inactive {
   opacity: 0;
-  transform: translate3d(0, 0, 0) scale(0.985);
   visibility: hidden;
-  content-visibility: hidden;
   pointer-events: none;
   z-index: 1;
   transition:
-    opacity 120ms cubic-bezier(0.4, 0, 1, 1) 0ms,
-    transform 150ms cubic-bezier(0.4, 0, 1, 1) 0ms,
-    visibility 0s linear 120ms;
+    opacity 80ms linear 0ms,
+    visibility 0s linear 80ms;
 }
 
-/* Pause background perpetual micro-motions inside inactive panes to free 100% Android GPU budget */
+/* Completely halt all animations inside inactive panes so compositor sleeps at 0 FPS */
+.prism-tab-pane-inactive *,
 .prism-tab-pane-inactive .specular-sweep,
 .prism-tab-pane-inactive .photon-beam,
 .prism-tab-pane-inactive .laser-sweep,
@@ -476,8 +469,7 @@
 }
 
 .portal-pulse-ring {
-  will-change: transform, opacity;
-  animation: auraPortalPulseRing 3.4s ease-in-out infinite;
+  animation: auraPortalPulseRing 2.2s ease-in-out 2 forwards;
 }
 
 @keyframes auraStarburst {
@@ -572,7 +564,7 @@
 }
 
 .specular-sweep {
-  animation: auraSpecularSweep 6.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  animation: auraSpecularSweep 1.8s cubic-bezier(0.22, 1, 0.36, 1) 1 forwards;
 }
 
 @keyframes auraPhotonBeam {
@@ -593,7 +585,7 @@
 }
 
 .photon-beam {
-  animation: auraPhotonBeam 3.4s linear infinite;
+  animation: auraPhotonBeam 1.8s linear 1 forwards;
 }
 
 @keyframes auraLaserSweep {
@@ -614,7 +606,7 @@
 }
 
 .laser-sweep {
-  animation: auraLaserSweep 3.8s ease-in-out infinite;
+  animation: auraLaserSweep 1.8s ease-in-out 1 forwards;
 }
 
 @keyframes auraRadarSpin {
@@ -627,7 +619,7 @@
 }
 
 .radar-spin {
-  animation: auraRadarSpin 28s linear infinite;
+  animation: auraRadarSpin 2.4s cubic-bezier(0.22, 1, 0.36, 1) 1 forwards;
 }
 
 @keyframes auraEqPulse {
@@ -644,7 +636,7 @@
 
 .eq-bar {
   transform-origin: bottom;
-  animation: auraEqPulse 1.4s ease-in-out infinite;
+  animation: auraEqPulse 1.2s ease-in-out 2 forwards;
 }
 
 @keyframes auraMarchingDash {
@@ -654,7 +646,7 @@
 }
 
 .marching-dash {
-  animation: auraMarchingDash 1.8s linear infinite;
+  animation: auraMarchingDash 1.6s linear 2 forwards;
 }
 
 /* VariableFontHover support (dark obsidian compatible) */

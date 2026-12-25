@@ -523,22 +523,19 @@ export function MeridianTimelinePage({
     const stageW = weekStageRef.current?.clientWidth || 358;
     const atLeftEdge = weekOffset <= 0 && dx > 0;
     const atRightEdge = weekOffset >= 19 && dx < 0;
-    const desiredDir: -1 | 0 | 1 =
-      dx < -2 ? (weekOffset < 19 ? 1 : 0) : dx > 2 ? (weekOffset > 0 ? -1 : 0) : 0;
-    setPreviewDirection(desiredDir);
 
     const tracked =
       atLeftEdge || atRightEdge
         ? dx * 0.22
-        : Math.max(-stageW, Math.min(stageW, dx));
+        : Math.max(-stageW * 0.55, Math.min(stageW * 0.55, dx * 0.65));
     weekSwipeX.set(tracked);
 
-    const commitThreshold = Math.min(84, stageW * 0.24);
-    const canCommit = !atLeftEdge && !atRightEdge && Math.abs(tracked) >= commitThreshold;
+    const commitThreshold = Math.min(72, stageW * 0.2);
+    const canCommit = !atLeftEdge && !atRightEdge && Math.abs(dx) >= commitThreshold;
     if (canCommit && !g.crossed) {
       g.crossed = true;
       triggerSensory('tick');
-    } else if (!canCommit && g.crossed && Math.abs(tracked) < commitThreshold - 16) {
+    } else if (!canCommit && g.crossed && Math.abs(dx) < commitThreshold - 16) {
       g.crossed = false;
     }
   };
@@ -557,25 +554,22 @@ export function MeridianTimelinePage({
     if (g.locked !== 'horizontal') return;
 
     const stageW = weekStageRef.current?.clientWidth || 358;
-    const commitThreshold = Math.min(84, stageW * 0.24);
-    const offset = weekSwipeX.get();
-    const shouldGoNext = (offset <= -commitThreshold || (offset < -18 && g.vx < -380)) && weekOffset < 19;
-    const shouldGoPrev = (offset >= commitThreshold || (offset > 18 && g.vx > 380)) && weekOffset > 0;
+    const commitThreshold = Math.min(72, stageW * 0.2);
+    const rawDx = e.clientX - g.startX;
+    const shouldGoNext = (rawDx <= -commitThreshold || (rawDx < -18 && g.vx < -360)) && weekOffset < 19;
+    const shouldGoPrev = (rawDx >= commitThreshold || (rawDx > 18 && g.vx > 360)) && weekOffset > 0;
     const serial = ++weekTransitionSerialRef.current;
 
     if (!shouldGoNext && !shouldGoPrev) {
       pendingWeekCommitRef.current = null;
       const snapAnim = animate(weekSwipeX, 0, {
-        type: 'spring',
-        stiffness: 460,
-        damping: 38,
-        mass: 0.72,
+        duration: 0.16,
+        ease: [0.22, 1, 0.36, 1],
       });
       weekAnimRef.current = snapAnim;
       void snapAnim.then(() => {
         if (serial === weekTransitionSerialRef.current) {
           weekAnimRef.current = null;
-          setPreviewDirection(0);
         }
       });
       return;
@@ -584,45 +578,27 @@ export function MeridianTimelinePage({
     const dir: -1 | 1 = shouldGoNext ? 1 : -1;
     const nextOffset = weekOffset + dir;
     if (!g.crossed) triggerSensory('tick');
-    setPreviewDirection(dir);
 
     if (reducedMotion) {
       pendingWeekCommitRef.current = null;
-      flushSync(() => {
-        actions.setWeekOffset(nextOffset);
-        previewDirRef.current = 0;
-        setPreviewDir(0);
-      });
+      actions.setWeekOffset(nextOffset);
       weekSwipeX.set(0);
       return;
     }
 
-    pendingWeekCommitRef.current = nextOffset;
-    const targetX = dir * -(stageW + PAGER_GUTTER_PX);
-    const remainingPx = Math.abs(targetX - offset);
-    const speedPx = Math.abs(g.vx);
-    // Snappy distance- & velocity-aware ease-out (zero overdamped crawl tail!)
-    const settleDuration =
-      speedPx > 300
-        ? Math.max(0.11, Math.min(0.18, remainingPx / Math.max(speedPx, 1100)))
-        : 0.17;
-    const anim = animate(weekSwipeX, targetX, {
-      duration: settleDuration,
+    // Zero-clone single-pane GPU handoff: commit state immediately & glide in from opposite side
+    pendingWeekCommitRef.current = null;
+    actions.setWeekOffset(nextOffset);
+    weekSwipeX.set(dir * 52);
+    const anim = animate(weekSwipeX, 0, {
+      duration: 0.16,
       ease: [0.22, 1, 0.36, 1],
     });
     weekAnimRef.current = anim;
-
     void anim.then(() => {
-      if (serial !== weekTransitionSerialRef.current) return;
-      weekAnimRef.current = null;
-      pendingWeekCommitRef.current = null;
-      resetAfterWeekCommitRef.current = true;
-      flushSync(() => {
-        actions.setWeekOffset(nextOffset);
-        previewDirRef.current = 0;
-        setPreviewDir(0);
-      });
-      weekSwipeX.set(0);
+      if (serial === weekTransitionSerialRef.current) {
+        weekAnimRef.current = null;
+      }
     });
   };
 

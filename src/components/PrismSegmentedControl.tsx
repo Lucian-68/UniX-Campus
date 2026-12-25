@@ -406,73 +406,10 @@ export function PrismSegmentedControl<T extends string>({
 
   const labelsSig = options.map((o) => o.label).join('|');
 
-  // Pre-warm WebGL segmented droplet shader ONCE per size/theme/label change
+  // Pure GPU compositor pill slider (reserves the single WebGL droplet context exclusively for BottomDock!)
   useEffect(() => {
-    const canvas = webglCanvasRef.current;
-    const sourceTrack = innerTrackRef.current;
-    const { width: W, height: H } = dims;
-    if (!canvas || !sourceTrack || W <= 0 || H <= 0 || options.length === 0) return;
-
-    let engine = webglEngineRef.current;
-    if (!engine) {
-      engine = LiquidGlassDropletEngine.create(canvas, 'segmented');
-      webglEngineRef.current = engine;
-    }
-    if (!engine) {
-      setNeedsFallbackRim(true);
-      return;
-    }
-    setNeedsFallbackRim(false);
-
-    const sw = W / options.length;
-    const fullW = sw + SEG_LENS_GROWTH_X * 2;
-    const fullH = H + SEG_LENS_GROWTH_Y * 2;
-    engine.resizeDropletBuffer(fullW, fullH);
-
-    let cancelled = false;
-    const runBake = async () => {
-      try {
-        if (document.fonts && document.fonts.ready) {
-          await document.fonts.ready;
-        }
-      } catch {
-        // Ignore font readiness errors
-      }
-      if (cancelled || !engine) return;
-      const ok = await engine.bakeScene(sourceTrack, W, H, glassMode.isLight);
-      if (!ok || cancelled) return;
-      engine.render({
-        centerX: (activeIdxRef.current + 0.5) * sw,
-        centerY: H * 0.5,
-        lensW: sw,
-        lensH: H,
-        lift: 0.01,
-        magnify: 1,
-        contentOffsetY: 0,
-        glowX: 0,
-        glowStrength: 0,
-        glowSpread: 0,
-      });
-      applyFrame();
-    };
-    let idleId: number | null = null;
-    const timer = window.setTimeout(() => {
-      if (typeof window.requestIdleCallback === 'function') {
-        idleId = window.requestIdleCallback(() => {
-          void runBake();
-        }, { timeout: 600 });
-      } else {
-        void runBake();
-      }
-    }, 280);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-      if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
-        window.cancelIdleCallback(idleId);
-      }
-    };
+    void labelsSig;
+    applyFrame();
   }, [dims, glassMode, labelsSig, options.length, applyFrame]);
 
   useEffect(() => {

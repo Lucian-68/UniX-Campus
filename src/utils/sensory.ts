@@ -69,13 +69,13 @@ export function subscribeHapticMode(listener: (mode: HapticMode) => void): () =>
 }
 
 function readStoredPref(): boolean {
-  if (typeof window === 'undefined') return true;
+  if (typeof window === 'undefined') return false;
   try {
     const raw = window.localStorage.getItem(SOUND_PREF_KEY);
-    if (raw === '0' || raw === 'false') return false;
-    return true;
+    if (raw === '1' || raw === 'true') return true;
+    return false;
   } catch {
-    return true;
+    return false;
   }
 }
 

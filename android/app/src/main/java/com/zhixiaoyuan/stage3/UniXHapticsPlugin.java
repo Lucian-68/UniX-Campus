@@ -167,7 +167,7 @@ public class UniXHapticsPlugin extends Plugin {
 
     private boolean isSystemHapticFeedbackEnabled() {
         long nowMs = android.os.SystemClock.uptimeMillis();
-        if (lastHapticPrefCheckMs > 0L && (nowMs - lastHapticPrefCheckMs) < 3_000L) {
+        if (lastHapticPrefCheckMs > 0L && (nowMs - lastHapticPrefCheckMs) < 30_000L) {
             return cachedSystemHapticsEnabled;
         }
         lastHapticPrefCheckMs = nowMs;
