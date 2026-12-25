@@ -539,7 +539,7 @@
 }
 
 .pb-dock-safe {
-  padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(8.75rem + env(safe-area-inset-bottom, 0px));
 }
 
 .dock-bottom-safe {

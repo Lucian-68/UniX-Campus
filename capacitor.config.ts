@@ -9,6 +9,9 @@ const config: CapacitorConfig = {
     backgroundColor: '#07090F',
   },
   plugins: {
+    SystemBars: {
+      insetsHandling: 'disable',
+    },
     SplashScreen: {
       launchAutoHide: true,
       launchShowDuration: 500,

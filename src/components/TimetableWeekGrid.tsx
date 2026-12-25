@@ -616,8 +616,8 @@ export const TimetableWeekGrid = memo(function TimetableWeekGrid({
           </div>
         </div>
 
-        {/* Bottom Compact Hint Strip */}
-        <div className="flex items-center justify-between gap-2 border-t border-white/10 bg-surface/75 px-3 py-1.5 text-[10px] text-on-surface-muted">
+        {/* Bottom Compact Hint Strip (pr-14 reserves safe clearance for floating AI orb) */}
+        <div className="flex items-center justify-between gap-2 border-t border-white/10 bg-surface/75 py-1.5 pl-3 pr-14 text-[10px] text-on-surface-muted">
           <span className="flex min-w-0 items-center gap-1 truncate">
             <Sparkles className="h-3 w-3 shrink-0 text-emerald-aurora" />
             <span className="truncate">
