@@ -148,8 +148,7 @@ export function WalletFolioFan({
                   />
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute top-0 right-0 flex h-11 w-11 items-start justify-end bg-ivory-sheet pt-1.5 pr-1.5 font-mono text-[8.5px] font-bold leading-none text-ivory-ink shadow-md"
-                    style={{ clipPath: 'polygon(0 0, 100% 0, 100% 100%)' }}
+                    className="pointer-events-none absolute top-3 right-3 rounded-md border border-white/15 bg-surface/75 px-1.5 py-0.5 font-mono text-[9px] font-bold leading-none text-on-surface-variant"
                   >
                     {fileTag}
                   </div>

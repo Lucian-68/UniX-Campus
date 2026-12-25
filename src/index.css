@@ -135,7 +135,8 @@
 }
 
 .liquid-glass-strong {
-  background: color-mix(in oklab, var(--prism-card, #111623) 90%, transparent);
+  background: var(--prism-card, #111623);
+  background: color-mix(in oklab, var(--prism-card, #111623) 92%, transparent);
   -webkit-backdrop-filter: blur(14px) saturate(155%);
   backdrop-filter: blur(14px) saturate(155%);
   border: 0.67px solid var(--prism-hairline-hot, rgba(255, 255, 255, 0.22));
@@ -166,6 +167,7 @@
 
 /* Elevated Hero / Featured Monolith Card */
 .kinetic-glass-strong {
+  background: var(--prism-card, #111623);
   background:
     linear-gradient(160deg var(--in-oklab), color-mix(in oklab, var(--prism-block, #182032) 94%, #ffffff 3%) 0%, var(--prism-card, #111623) 100%);
   border: 0.67px solid var(--prism-hairline-hot, rgba(255, 255, 255, 0.16));
@@ -324,6 +326,7 @@
 
 /* Zero-double-blur elevated iOS 26/27 bottom sheet surface (crisp & 120fps on Android WebView) */
 .prism-sheet-surface {
+  background: var(--prism-card, #111623);
   background: color-mix(in oklab, var(--prism-card, #111623) 96%, transparent);
   border-top: 0.75px solid var(--prism-hairline-hot, rgba(255, 255, 255, 0.22));
   border-left: 0.67px solid var(--prism-hairline, rgba(255, 255, 255, 0.1));
@@ -820,6 +823,7 @@
 :root[data-prism-brightness='light'] .bg-surface\/40,
 :root[data-prism-brightness='light'] .bg-surface\/35,
 :root[data-prism-brightness='light'] .bg-surface\/30 {
+  background-color: var(--prism-block, #ECEFF5);
   background-color: color-mix(in oklab, var(--prism-block) 88%, transparent);
 }
 
@@ -839,6 +843,7 @@
 :root[data-prism-brightness='light'] .bg-surface-elevated\/85,
 :root[data-prism-brightness='light'] .bg-surface-elevated\/90,
 :root[data-prism-brightness='light'] .bg-surface-elevated\/95 {
+  background-color: var(--prism-block, #ECEFF5);
   background-color: color-mix(in oklab, var(--prism-block) 90%, #ffffff);
 }
 
@@ -862,6 +867,8 @@
 }
 
 :root[data-prism-brightness='light'] .prism-folio-card {
+  background-color: var(--prism-card, #ffffff);
+  background-image: linear-gradient(145deg, #ffffff 0%, var(--prism-block, #eceff5) 100%) !important;
   background-image: linear-gradient(
     145deg,
     color-mix(in oklab, var(--prism-card, #ffffff) 95%, var(--prism-accent, #007aff) 5%) 0%,
@@ -875,6 +882,8 @@
 }
 
 :root[data-prism-brightness='light'] .prism-folio-card[data-folio-front='false'] {
+  background-color: var(--prism-block, #eceff5);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, var(--prism-block, #eceff5) 100%) !important;
   background-image: linear-gradient(
     180deg,
     rgba(255, 255, 255, 0.94) 0%,
@@ -956,6 +965,7 @@
 }
 
 :root[data-prism-brightness='light'] .kinetic-glass-strong {
+  background: var(--prism-card, #FFFFFF);
   background:
     radial-gradient(110% 70% at 15% 0%, rgba(255, 255, 255, 0.9), transparent 56%),
     radial-gradient(90% 85% at 92% 100%, color-mix(in oklab, var(--prism-accent, #007AFF) 12%, transparent), transparent 64%),

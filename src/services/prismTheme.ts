@@ -272,6 +272,30 @@ export function applyPrismThemeToDocument(
   if (metaTheme) {
     metaTheme.setAttribute('content', tokens.themeColorMeta);
   }
+
+  // Synchronize native Android status/navigation bar background & icon contrast dynamically
+  if (typeof window !== 'undefined') {
+    const cap = (
+      window as unknown as {
+        Capacitor?: {
+          isNativePlatform?: () => boolean;
+          Plugins?: {
+            UniXHaptics?: {
+              syncSystemBars?: (opts: { isLight: boolean; pageColor: string }) => Promise<unknown>;
+            };
+          };
+        };
+      }
+    ).Capacitor;
+    if (cap?.isNativePlatform?.() && cap.Plugins?.UniXHaptics?.syncSystemBars) {
+      void cap.Plugins.UniXHaptics
+        .syncSystemBars({
+          isLight: config.brightness === 'light',
+          pageColor: tokens.page,
+        })
+        .catch(() => {});
+    }
+  }
   return tokens;
 }
 

@@ -112,7 +112,7 @@ export function SpatialTopBar({
           onClick={cycleBrightness}
           aria-label={brightnessLabel}
           title={brightnessLabel}
-          className="prism-elastic-glass-btn liquid-glass flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-on-surface"
+          className="prism-elastic-glass-btn prism-surface-card flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-on-surface"
         >
           <span key={appearance.brightness} className="prism-icon-pop inline-flex items-center justify-center">
             {appearance.brightness === 'light' ? (
@@ -130,7 +130,7 @@ export function SpatialTopBar({
           data-testid="profile-trigger-btn"
           onClick={handleProfileClick}
           aria-label={auth.status === 'anonymous' ? '打开登录入口' : '打开个人资料面板'}
-          className="prism-elastic-glass-btn liquid-glass flex h-10 max-w-[120px] shrink-0 items-center gap-1.5 rounded-full py-1 pl-1.5 pr-2.5 text-left"
+          className="prism-elastic-glass-btn prism-surface-card flex h-10 max-w-[120px] shrink-0 items-center gap-1.5 rounded-full py-1 pl-1.5 pr-2.5 text-left"
         >
           {auth.user?.avatarDataUrl && !avatarError ? (
             <img

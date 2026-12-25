@@ -212,14 +212,11 @@ export const MeridianOrbitalWheel = memo(function MeridianOrbitalWheel({
         <div className="prism-topbar-title-enter relative overflow-x-clip">
         <div
           data-testid="orbital-date-wheel"
-          className="relative flex items-center justify-between gap-1.5 px-1 pt-2 pb-1"
+          className="relative flex items-center justify-between gap-1.5 px-0.5 pt-1.5 pb-1"
         >
-          {visibleDays.map((day, idx) => {
-            const offset = idx - activeIdxInWindow;
+          {visibleDays.map((day) => {
             const active = day.id === activeDayId;
             const isTeleportTarget = teleportedDayId === day.id;
-            const tilt = offset * 6;
-            const arcDrop = Math.abs(offset) * 5;
             const hasConflict = day.nodes.some(
               (n) => n.conflictBranch && !n.conflictBranch.resolved,
             );
@@ -236,15 +233,13 @@ export const MeridianOrbitalWheel = memo(function MeridianOrbitalWheel({
                   onSelectDay(day.id);
                 }}
                 style={{
-                  transform: `translateY(${arcDrop}px) rotate(${tilt}deg) scale(${
-                    isTeleportTarget || active ? 1.05 : 0.92
-                  })`,
+                  transform: `scale(${isTeleportTarget || active ? 1.03 : 1})`,
                 }}
-                className={`relative flex flex-1 flex-col items-center overflow-hidden rounded-2xl py-2.5 transition-transform duration-300 will-change-transform ${
+                className={`relative flex flex-1 flex-col items-center overflow-hidden rounded-2xl py-2.5 transition-transform duration-200 ${
                   isTeleportTarget
-                    ? 'border border-emerald-aurora bg-emerald-aurora/25 text-emerald-aurora shadow-glow-emerald'
+                    ? 'border border-emerald-aurora bg-emerald-aurora/22 text-emerald-aurora'
                     : active
-                      ? 'border border-emerald-aurora/45 bg-emerald-aurora/15 text-emerald-aurora shadow-glow-emerald'
+                      ? 'border border-emerald-aurora/50 bg-emerald-aurora/14 text-emerald-aurora'
                       : 'prism-surface-card text-on-surface-variant hover:text-on-surface'
                 }`}
               >

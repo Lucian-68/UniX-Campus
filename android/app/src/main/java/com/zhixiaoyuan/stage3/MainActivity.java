@@ -47,10 +47,15 @@ public class MainActivity extends BridgeActivity {
             // Best-effort cache reset on upgrade
         }
 
-        // Ensure Android 15 (targetSdk 35) edge-to-edge status & navigation bars never overlap WebView top bar
-        getWindow().getDecorView().setBackgroundColor(Color.parseColor("#07090F"));
-        WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView())
-            .setAppearanceLightStatusBars(false);
+        // Ensure Android 12-15 edge-to-edge status & navigation bars match active theme cleanly
+        int initialBg = Color.parseColor("#07090F");
+        getWindow().getDecorView().setBackgroundColor(initialBg);
+        getWindow().setStatusBarColor(initialBg);
+        getWindow().setNavigationBarColor(initialBg);
+        androidx.core.view.WindowInsetsControllerCompat controller =
+            WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        controller.setAppearanceLightStatusBars(false);
+        controller.setAppearanceLightNavigationBars(false);
         View content = findViewById(android.R.id.content);
         if (content != null) {
             ViewCompat.setOnApplyWindowInsetsListener(content, (view, insets) -> {

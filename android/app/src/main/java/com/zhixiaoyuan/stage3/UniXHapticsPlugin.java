@@ -6,6 +6,7 @@ package com.zhixiaoyuan.stage3;
 
 import android.app.Activity;
 import android.content.Context;
+import android.graphics.Color;
 import android.os.Build;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
@@ -13,6 +14,9 @@ import android.os.VibratorManager;
 import android.provider.Settings;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
+import android.view.Window;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -43,6 +47,39 @@ public class UniXHapticsPlugin extends Plugin {
     @Override
     public void load() {
         resolveVibrator();
+    }
+
+    @PluginMethod
+    public void syncSystemBars(PluginCall call) {
+        final boolean isLight = Boolean.TRUE.equals(call.getBoolean("isLight", false));
+        final String pageColor = call.getString("pageColor", isLight ? "#F2F4F8" : "#07090F");
+        final Activity activity = getActivity();
+        if (activity == null) {
+            JSObject out = new JSObject();
+            out.put("synced", false);
+            call.resolve(out);
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            try {
+                Window window = activity.getWindow();
+                if (window != null) {
+                    int parsedColor = Color.parseColor(pageColor);
+                    View decor = window.getDecorView();
+                    decor.setBackgroundColor(parsedColor);
+                    window.setStatusBarColor(parsedColor);
+                    window.setNavigationBarColor(parsedColor);
+                    WindowInsetsControllerCompat ic = WindowCompat.getInsetsController(window, decor);
+                    ic.setAppearanceLightStatusBars(isLight);
+                    ic.setAppearanceLightNavigationBars(isLight);
+                }
+            } catch (Throwable ignored) {
+                // Ignore malformed color strings
+            }
+        });
+        JSObject out = new JSObject();
+        out.put("synced", true);
+        call.resolve(out);
     }
 
     @SuppressWarnings("deprecation")

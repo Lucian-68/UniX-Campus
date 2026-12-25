@@ -490,15 +490,15 @@ export const TimetableWeekGrid = memo(function TimetableWeekGrid({
                     isSelected ? 'bg-cyan-aurora/[0.04]' : ''
                   }`}
                 >
-                  {/* Live current-time laser line on today's column */}
+                  {/* Live current-time line rendered behind course tiles so it never strikes through text */}
                   {isToday && todayInfo.axisPercent !== null && (
                     <div
                       aria-hidden="true"
                       style={{ top: `${todayInfo.axisPercent}%` }}
-                      className="pointer-events-none absolute inset-x-0 z-20 flex items-center"
+                      className="pointer-events-none absolute inset-x-0 z-[5] flex items-center"
                     >
-                      <span className="-ml-0.5 h-1.5 w-1.5 rounded-full bg-cyan-aurora shadow-glow-cyan" />
-                      <span className="h-[1.5px] flex-1 bg-gradient-to-r from-cyan-aurora to-cyan-aurora/20" />
+                      <span className="-ml-0.5 h-1.5 w-1.5 rounded-full bg-cyan-aurora" />
+                      <span className="h-[1px] flex-1 bg-cyan-aurora/45" />
                     </div>
                   )}
 
